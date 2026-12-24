@@ -42,7 +42,12 @@ variable "environment" {
 
 variable "location" {
   type    = string
-  default = "North Europe"
+  default = "Central US"  # North Europe, West Europe, and East US all return "ProvisioningDisabled"
+                           # for new SQL Servers on this subscription (confirmed via Terratest
+                           # 2026-12-23) — a subscription-wide restriction, not quota (0/250 used
+                           # in each). Central US confirmed working. core/'s App Service stays in
+                           # West Europe (its own, separate PremiumV3 quota constraint) — cross-region
+                           # RG/resource placement is fine; only the resource group name must match.
 }
 
 variable "sql_database_sku" {
