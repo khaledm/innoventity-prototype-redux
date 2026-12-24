@@ -212,7 +212,7 @@ Task: "Update innovations-list.component.spec.ts fixtures"
 - **US4 (client)**: ✅ DONE — model, templates, and specs updated to the nested shape; `npm test` 87/87, `npm run build` clean, E2E journey (`journey-1.spec.ts`) 3/3 against the live API
 - **Polish (Phase 7)**: ✅ DONE — T040 (Stryker: 77.5% combined on the five owned-entity/Innovation files), T041 (full quickstart validation), T042 (CLAUDE.md pointer)
 
-All 42 tasks complete. Backend: 278/278 `dotnet test`. Frontend: 87/87 `npm test`, clean `npm run build`, 3/3 Playwright E2E. Not yet merged to `Main`.
+All 42 tasks complete. Backend: 278/278 `dotnet test`. Frontend: 87/87 `npm test`, clean `npm run build`, 3/3 Playwright E2E. Merged to `Main` via PR #13 (2026-10-18).
 
 ---
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-26
 
-**Status**: Draft
+**Status**: Implemented — merged to `Main` via PR #13 (2026-10-18)
 
 **Input**: User description: "Refactor the flat Innovation entity into a composed aggregate per 002-domain-enhancements/spec.md §R3.5: IdeaSummary, Product, Market, and CollaborationRequirement as EF Core owned entities (no separate IDs). Keep all current Innovation properties, redistributing them into the owned entities (produce an explicit field-mapping table; use current code names like ResearchCategory). Add the four validation methods (IsIdeaSummaryComplete, IsProductDetailsComplete, IsMarketDetailsSectionComplete, IsReadyForSubmission) and wire IsReadyForSubmission into the existing submit path. Scope: backend + minimal Angular client fixes to keep tests green — no multi-step form UI, no draft-save endpoints. Migration must preserve existing rows via column renames (as done for Bids → FormalResponses in 005)."
 
