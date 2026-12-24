@@ -1,0 +1,72 @@
+# .github/workflows/terratest-cleanup.yml
+#
+# Safety net for terratest.yml: deletes any innoventity-test-* resource group left
+# behind by a cancelled or crashed Terratest run. A CI job can be killed mid-run
+# (workflow cancellation, runner failure, hitting its timeout — including Go's own
+# `-timeout`, which does not reliably unwind deferred calls either) the same way
+# Ctrl+C can locally, skipping the test's own `defer terraform.Destroy`.
+#
+# Deliberately its OWN workflow file, not a second job in terratest.yml: that
+# workflow runs under `concurrency: cancel-in-progress`, and a run cancelled by a
+# newer one on the same ref skips every not-yet-started job in it — `if: always()`
+# included. Putting cleanup here means a cancelled terratest.yml run can never take
+# this down with it.
+#
+# Age is determined by the CreatedAt tag Terraform sets on every fixture's resource
+# group (infrastructure/tests/fixtures/*/main.tf) — Azure resource groups have no
+# built-in creation-timestamp property. 3 hours is comfortably longer than the
+# slowest test (~10 min) ever legitimately takes.
+#
+# Required secrets: same ARM_CLIENT_ID/ARM_CLIENT_SECRET/ARM_SUBSCRIPTION_ID/
+# ARM_TENANT_ID as terratest.yml/infra.yml/drift.yml.
+
+name: Terratest Cleanup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3 * * *"   # 03:30 UTC daily — after terratest.yml's 03:00 run
+
+env:
+  ARM_CLIENT_ID:       ${{ secrets.ARM_CLIENT_ID }}
+  ARM_CLIENT_SECRET:   ${{ secrets.ARM_CLIENT_SECRET }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+  ARM_TENANT_ID:       ${{ secrets.ARM_TENANT_ID }}
+
+jobs:
+  cleanup-orphaned-test-resources:
+    name: Cleanup orphaned test resources
+    runs-on: ubuntu-latest
+    steps:
+      - name: Azure CLI login
+        run: |
+          az login --service-principal \
+            --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" \
+            --tenant "$ARM_TENANT_ID"
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+
+      - name: Delete resource groups older than 3 hours
+        run: |
+          set -euo pipefail
+          CUTOFF=$(date -u -d '3 hours ago' +%s)
+
+          az group list --query "[?starts_with(name, 'innoventity-test-')].{name:name, createdAt:tags.CreatedAt}" -o json \
+            | jq -c '.[]' \
+            | while read -r rg; do
+                NAME=$(echo "$rg" | jq -r '.name')
+                CREATED_AT=$(echo "$rg" | jq -r '.createdAt // empty')
+
+                if [ -z "$CREATED_AT" ]; then
+                  echo "$NAME has no CreatedAt tag — skipping (can't determine age; delete manually if confirmed orphaned)"
+                  continue
+                fi
+
+                CREATED_EPOCH=$(date -u -d "$CREATED_AT" +%s)
+                if [ "$CREATED_EPOCH" -lt "$CUTOFF" ]; then
+                  echo "Deleting $NAME (created $CREATED_AT, older than 3h) — orphaned from a cancelled/crashed run"
+                  az group delete --name "$NAME" --yes --no-wait
+                else
+                  echo "$NAME still within its run window (created $CREATED_AT) — leaving it alone"
+                fi
+              done

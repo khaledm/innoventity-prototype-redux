@@ -1,0 +1,110 @@
+# .github/workflows/terratest.yml
+#
+# Terratest — proves infrastructure/modules/** actually provision correctly, by applying
+# disposable fixtures (infrastructure/tests/fixtures/, never environments/dev/ directly)
+# and asserting against the real Azure SDK, then destroying them. See
+# infrastructure/tests/README.md for the full local-run guide and rationale.
+#
+# This is NOT a drift check (that's drift.yml) and does NOT touch the real dev
+# environment — every resource it creates lives in its own `innoventity-test-*`
+# resource group and is destroyed again within the same job.
+#
+# Design notes (why these trigger/scheduling choices, not "run on every push"):
+#   - Each full run provisions real, billable Azure resources for ~10-15 minutes.
+#     Running it on every commit to every branch would be slow and costly for no
+#     extra signal on commits that don't touch infrastructure code.
+#   - pull_request is scoped to exactly the paths this suite exists to protect
+#     (infrastructure/modules/**, infrastructure/tests/**) — a required check only
+#     where it's actually informative.
+#   - The nightly schedule is a backstop that catches drift between Terratest and
+#     reality even when no infra PR has triggered it recently (offset from
+#     drift.yml's 02:00 UTC run to avoid both hammering the subscription at once).
+#
+# Orphan cleanup (a cancelled/crashed run skips `defer terraform.Destroy`, leaving a
+# real resource group live) is handled by a SEPARATE workflow, terratest-cleanup.yml —
+# deliberately not a second job in this file, so that this workflow's own
+# `concurrency: cancel-in-progress` can never take the cleanup down with it (a run
+# cancelled by a newer one on the same ref skips every not-yet-started job in that
+# run, `if: always()` included — exactly the moment cleanup matters most).
+#
+# Required secrets (Settings → Secrets → Actions) — same ones infra.yml and
+# drift.yml already use; no separate service principal needed for CI:
+#   ARM_CLIENT_ID, ARM_CLIENT_SECRET, ARM_SUBSCRIPTION_ID, ARM_TENANT_ID
+
+name: Terratest
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"   # 03:00 UTC daily — 1h after drift.yml's 02:00 run
+  pull_request:
+    paths:
+      - infrastructure/modules/**
+      - infrastructure/tests/**
+
+env:
+  ARM_CLIENT_ID:       ${{ secrets.ARM_CLIENT_ID }}
+  ARM_CLIENT_SECRET:   ${{ secrets.ARM_CLIENT_SECRET }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+  ARM_TENANT_ID:       ${{ secrets.ARM_TENANT_ID }}
+
+concurrency:
+  group: terratest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────
+  # Run all three Terratest tests (they're independent — own fixture,
+  # own resource group, own local backend state file — and run in
+  # parallel via t.Parallel()).
+  # ─────────────────────────────────────────────────────────────────
+  terratest:
+    name: Terratest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infrastructure/tests/terratest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.6"
+          terraform_wrapper: false
+
+      - name: Install gotestsum (JUnit reporting)
+        run: go install gotest.tools/gotestsum@v1.13.0
+
+      - name: go build / go vet
+        run: |
+          go build ./...
+          go vet ./...
+
+      - name: Run Terratest
+        env:
+          TERRATEST_SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
+        run: |
+          gotestsum --junitfile terratest-results.xml --format standard-verbose -- \
+            ./... -timeout 25m
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terratest-results
+          path: infrastructure/tests/terratest/terratest-results.xml
+
+      - name: Publish test results to Summary
+        uses: dorny/test-reporter@v3
+        if: always()
+        with:
+          name: Terratest
+          path: infrastructure/tests/terratest/terratest-results.xml
+          reporter: java-junit
+          fail-on-error: false
+          fail-on-empty: true
+          list-tests: all
