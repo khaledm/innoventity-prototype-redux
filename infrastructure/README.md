@@ -21,7 +21,12 @@ infrastructure/
 │       └── data/          # Stateful:  Resource Group, SQL         → state: tfstate-dev-data
 ├── tests/
 │   ├── pester/            # Post-apply environment state validation (Pester v5)
-│   └── terratest/         # IaC code correctness (Terratest v0.46+ / Go 1.21+)
+│   ├── terratest/         # IaC code correctness (Terratest v0.46+ / Go 1.21+)
+│   └── fixtures/          # Test-only root modules Terratest applies — NOT environments/dev/
+│       ├── dev-equivalent/{core,data}/  # Full-stack mirror, own local backend
+│       ├── app-service-only/            # Narrow: just modules/app-service
+│       ├── sql-database-only/           # Narrow: just the sql-database fixture below
+│       └── modules/sql-database/        # Copy of modules/sql-database minus prevent_destroy
 └── scripts/
     ├── create-environment.ps1   # Orchestrates full environment lifecycle
     └── validate-environment.ps1 # Invokes Pester -CI against live environment
@@ -165,6 +170,11 @@ terraform apply      # must exit 0 with "No changes. Your infrastructure matches
 | Test | Condition | Expected | Actual observed | Date recorded |
 |------|-----------|----------|-----------------|---------------|
 | `GET /health` with missing `DefaultConnection` app setting | `DefaultConnection` connection string removed from App Service Configuration | App reports unhealthy + non-200 status | *(run T070 step 2 and record here)* | *(pending T070)* |
+| `terraform apply` on `data/` creating a new SQL Server, region = North Europe / West Europe / East US | SQL Server creation attempted on this subscription (Visual Studio Professional) in each region | Either succeeds, or fails with a quota error | `Error: ... Status: "ProvisioningDisabled" ... Provisioning is restricted in this region` in all three regions, despite `ServerQuota` showing 0/250 used in each (confirmed via `az rest GET .../usages`) — a subscription-wide restriction, not a per-region quota exhaustion. **Central US confirmed working.** | 2026-12-23 |
+| `terraform destroy` on `environments/dev/data` after a successful apply | Full teardown of the ephemeral test resource group (RG + SQL Server + Database) | Clean destroy, 0 resources remaining | `Error: Instance cannot be destroyed` — `lifecycle.prevent_destroy = true` on `azurerm_mssql_server`/`azurerm_mssql_database` (intentional prod-safety guard, `modules/sql-database/main.tf` H1) makes Terraform refuse the *entire* destroy plan, not just skip the protected resources — leaving the whole resource group live in Azure. **Resolved 2026-12-24** (Phase 3 #1): Terratest now applies `tests/fixtures/modules/sql-database/` instead — identical except it omits `prevent_destroy`, so `terraform.Destroy` tears down cleanly. The real `environments/dev/data` still carries the guard; this only changes what Terratest itself targets. | 2026-12-23 |
+| `azure.GetAppService`/`azure.GetSQLServer` (Terratest's own Azure SDK assertions) | All four `ARM_SUBSCRIPTION_ID`/`ARM_TENANT_ID`/`ARM_CLIENT_ID`/`ARM_CLIENT_SECRET` set; no `AZURE_*`-prefixed vars set | SDK call succeeds the same way `terraform apply` does with the same credentials | `Invoking Azure CLI failed with the following error: 'az' is not recognized as an internal or external command` — reproduced live 2026-12-24 with a full, successful `terraform apply` (SQL, App Service, Static Web App all created) immediately followed by this error at the SDK-assertion step. Root cause: `terratest@v0.46.0/modules/azure/authorizer.go`'s `NewAuthorizer()` only checks `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` (no `ARM_` prefix) before deciding whether to use client-credential auth; finding neither, it falls through to `auth.NewAuthorizerFromCLI()`, which doesn't resolve `az.cmd` on Windows (Linux unaffected, so `infra.yml`'s `ubuntu-latest` runners never hit this). **This row previously (incorrectly) claimed `ARM_CLIENT_ID`/`ARM_CLIENT_SECRET` alone fixed this — that was never verified through to a passing SDK call.** **Resolved 2026-12-24**: `requireAzureAuthEnvVars` in `dev_environment_test.go` now mirrors the validated `ARM_*` values onto `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/`AZURE_TENANT_ID` via `os.Setenv` before any test runs — developers still only need to set `ARM_*`. Confirmed fixed by a subsequent live run (`TestSQLDatabaseModule` passed its `azure.GetSQLServer` assertion with no CLI-auth error). | 2026-12-23; corrected 2026-12-24 |
+| All 3 tests run concurrently (`t.Parallel()`), each calling `random.UniqueId()` for its resource-group/state-file name | Each test gets a distinct, collision-free ID | Two tests collide on the same ID, one's `terraform apply` fails on the other's resource | `Error: A resource with the ID ".../resourceGroups/innoventity-test-azdt1b-rg" already exists` on 2 of 3 tests — all three received the **identical** id `azdt1b`. Root cause: `terratest@v0.46.0/modules/random/random.go`'s `UniqueId()` seeds a fresh `math/rand` source with `time.Now().UnixNano()` on every call; three goroutines started together via `t.Parallel()` called it within the same clock tick and got the same seed → the same "random" output. No orphaned resources resulted — both losing tests' `apply` failed outright (`0 destroyed` — nothing had been created yet), and the winning test's `defer terraform.Destroy` ran cleanly (`4 destroyed`) in the same run. **Resolved 2026-12-24**: all three test files now call a new `uniqueTestID(t)` helper (`dev_environment_test.go`) backed by `crypto/rand` instead of terratest's time-seeded RNG, eliminating the seeding-collision failure mode entirely. | 2026-12-24 |
+| `azure.GetAppService(...).SiteConfig.MinTLSVersion` assertion, on an App Service that Terraform set `minimum_tls_version = "1.2"` on | Returns `"1.2"`, matching the applied config | Returns empty string even though the resource is correctly configured | `assert.Equal(t, "1.2", ...)` failed with `actual: ""` on both `TestAppServiceModule` and `TestDevEnvironmentAppServiceInfra`, confirmed live 2026-12-24 after a fully successful `terraform apply` (Terraform's own plan showed `+ minimum_tls_version = "1.2"` applied without error). Root cause, confirmed by reading the pinned SDK directly: `azure.GetAppService` calls `web.AppsClient.Get` — the basic "Get Site" REST operation (`GET /sites/{name}`, `services/web/mgmt/2019-08-01/web/apps.go`) — whose response does not populate nested `siteConfig` fields like `minTlsVersion`; only the separate `GetConfiguration` call (`GET /sites/{name}/config/web`, the same one `az webapp config show` uses) returns them. Top-level `Site` fields like `HTTPSOnly` are unaffected and were asserted successfully in the same run. **Resolved 2026-12-24**: added `getAppServiceMinTLSVersion(t, resourceGroup, appServiceName)` (`dev_environment_test.go`), which calls `azure.GetAppServiceClientE("").GetConfiguration(...)` directly; both `dev_environment_test.go` and `app_service_module_test.go` now assert against that instead of the basic Get's `SiteConfig`. | 2026-12-24 |
 
 **T070 procedure for this record**:
 
@@ -174,6 +184,11 @@ terraform apply      # must exit 0 with "No changes. Your infrastructure matches
 4. Confirm `GET /health` returns 200 again
 
 ---
+
+> **New to these tests?** [`tests/README.md`](tests/README.md) is a newbie-friendly
+> walkthrough of both suites (Terratest + Pester), running them locally, running
+> them from CI, and a troubleshooting table for every failure mode below. The
+> sections here go deeper into the design rationale.
 
 ## Running Pester Tests
 
@@ -189,14 +204,32 @@ Invoke-Pester -CI ./infrastructure/tests/pester/
 Invoke-Pester -CI ./infrastructure/tests/pester/HealthCheck.Tests.ps1
 ```
 
-## Running Terratest (local only — Phase 0)
+## Running Terratest (local + CI — `terratest.yml`)
+
+Also runs in CI (`.github/workflows/terratest.yml`): on infra-path PRs
+(`infrastructure/modules/**`, `infrastructure/tests/**`), nightly at 03:00 UTC,
+and on-demand via `workflow_dispatch` — deliberately not on every push, since
+each full run provisions real Azure resources. See
+[`tests/README.md` → Terratest in CI](tests/README.md#terratest-in-ci-terratestyml)
+for the trigger rationale and the orphan-cleanup safety net.
 
 ```powershell
+$env:ARM_SUBSCRIPTION_ID = (az account show --query id -o tsv)
+$env:ARM_TENANT_ID       = (az account show --query tenantId -o tsv)
+# ARM_CLIENT_ID / ARM_CLIENT_SECRET (a service principal) are also required — see the
+# Characterisation Failure Mode Record below for what happens without them on Windows.
+
 cd infrastructure/tests/terratest
-go test ./... -timeout 30m -v
+go test ./... -timeout 30m -v           # all 3 tests, run in parallel
+
+# Or just the fast narrow tests (~1-3 min each) during day-to-day module changes:
+go test ./... -run TestAppServiceModule -timeout 10m -v
+go test ./... -run TestSQLDatabaseModule -timeout 10m -v
 ```
 
-> Terratest provisions a real Azure environment with a randomised name, asserts via Azure SDK (non-tautological), and destroys via `defer terraform.Destroy` on completion.
+> Terratest applies the test-only fixtures in `tests/fixtures/` (see Directory Structure above) — never `environments/dev/` directly — asserts via Azure SDK (non-tautological), re-plans and asserts zero changes (idempotency), then destroys via `defer terraform.Destroy`. All three tests are independent (own fixture, own resource group, own local backend state file) and run concurrently.
+
+**Known-good configuration on this subscription** (confirmed 2026-12-23): SQL Servers must be created in **Central US** — North Europe, West Europe, and East US all return `ProvisioningDisabled`. `app_service_sku` must stay `P1v3` (not `B1` — zero quota on this subscription). `environments/dev/{core,data}/main.tf` and every `tests/fixtures/` root module carry these same defaults; don't revert any of them without reconfirming quota/region availability first.
 
 ---
 

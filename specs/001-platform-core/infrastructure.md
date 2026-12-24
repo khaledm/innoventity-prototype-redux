@@ -953,9 +953,11 @@ infrastructure/**/terraform.tfstate*
 **Purpose**: Validate that Terraform module *code* produces the correct Azure resources — catches wrong resource types, missing arguments, and tautological configurations. Runs `InitAndApply → assert via Azure SDK → Destroy`.
 
 **Test Files** (`infrastructure/tests/terratest/`):
-- `app_service_module_test.go` — validates `azurerm_linux_web_app` outputs (`https_only`, TLS version, `app_settings` keys present)
-- `sql_database_module_test.go` — validates `azurerm_mssql_server` + `azurerm_mssql_database` (version, SKU, `prevent_destroy` comment present)
-- `dev_environment_test.go` — end-to-end: provisions both `core/` + `data/`, asserts `GET /health` returns 200 with body containing `"Healthy"`
+- `app_service_module_test.go` — narrow module test: provisions only `modules/app-service` (+ a real Log Analytics workspace it depends on), asserts `https_only` and TLS 1.2 minimum via the Azure SDK. ~1-2 min.
+- `sql_database_module_test.go` — narrow module test: provisions only the sql-database module, asserts the server reaches `Ready` state and has an FQDN via the Azure SDK. ~2-3 min. (Firewall-rule and TLS-version checks on the SQL server are covered by `infrastructure/tests/pester/SqlDatabase.Tests.ps1` against a live environment instead — the pinned `azure-sdk-for-go` profile used here doesn't expose those fields.)
+- `dev_environment_test.go` — end-to-end: provisions both `core/` + `data/`, asserts App Service `https_only`/TLS via the Azure SDK. (The `GET /health` assertion originally sketched below is NOT implemented — the app container isn't deployed in a Terraform-only run, so `/health` wouldn't return 200; see that file's `D1=OptionA` comment.)
+
+**Fixtures, not `environments/dev/` directly** (`infrastructure/tests/fixtures/`, added 2026-12-24): all three test files above apply test-only fixture root modules (`dev-equivalent/{core,data}`, `app-service-only/`, `sql-database-only/`) rather than `environments/dev/core`/`data` themselves. Each fixture has its own local Terraform backend (unique state file per test run) and sources the real `modules/*` — except SQL, which uses a test-only copy at `tests/fixtures/modules/sql-database/` that's identical to the real module minus `lifecycle.prevent_destroy` (that guard is correct for real environments but otherwise blocks Terratest's own cleanup of ephemeral test databases — confirmed live 2026-12-23). This exists because testing `environments/dev/` directly shares its backend state key with the real dev environment that `infra.yml` manages — a confirmed collision risk, not a theoretical one. Each test also re-plans after applying and asserts zero changes (idempotency — formerly only a manual step, see T070 below).
 
 **Required pattern** (`defer terraform.Destroy` is non-negotiable):
 ```go
@@ -985,6 +987,8 @@ func TestDevEnvironmentProvisioning(t *testing.T) {
 ```
 
 **Characterisation failure mode** (Principle 5 — mandatory, Mark Seemann): Record in `infrastructure/README.md` the actual HTTP status code returned when the DB connection string is omitted from `app_settings`. If no failure scenario has been observed, the test suite has no validity.
+
+> **Operational note (2026-12-23)**: Running the Terratest suite live against this subscription surfaced three additional, previously-unobserved failure modes — a subscription-wide SQL Server `ProvisioningDisabled` restriction (North Europe/West Europe/East US all blocked; Central US confirmed working), the `sql-database` module's `prevent_destroy` guard blocking Terratest's own cleanup of ephemeral test databases, and a Windows-only CLI-auth resolution bug in the pinned `azure-sdk-for-go`/`go-autorest` dependency. All three are recorded with full detail in `infrastructure/README.md`'s Characterisation Failure Mode Record table; `environments/dev/data/main.tf` and `infrastructure/tests/terratest/dev_environment_test.go` were updated accordingly.
 
 **Phase**: Local only (Phase 0). Add as PR gate in `infra.yml` from Phase 1 onward.
 
