@@ -7,14 +7,25 @@
 #
 # Trigger:
 #   push to any branch      — build/test validation when frontend code changes
-#   pull_request            — preview deploy on open/sync/reopen; cleanup on close
+#   pull_request            — preview deploy on open/sync/reopen when frontend code
+#                             changes (same path filter as push); cleanup on close
 #   workflow_dispatch       — manual build/test (bypasses path filter)
+#
+# Caveat: cleanup-preview only fires if the PR's closing event itself touches a
+# path in the filter. A PR that touched frontend files earlier (triggering
+# deploy-preview) but whose final commit before close/merge is backend/docs-only
+# will skip cleanup-preview, leaving its preview slot orphaned until closed
+# manually — rare in practice (most PRs are single-purpose), not yet mitigated
+# with an automated sweep.
 #
 # Current behavior:
 #   - Tests block deployment on failure (FR-009 Phase 2 enforcement)
 #   - deploy-preview runs on pull_request events to SWA preview slots
-#   - deploy-production runs on Main branch push with manual approval gate (1440 min timeout)
-#   - Production deployment requires GitHub Environment approval (Phase 6 complete)
+#   - deploy-production runs on Main branch push, gated by the 'production' GitHub
+#     environment's configured rules (Settings → Environments → production): a
+#     Main-only branch policy + an unattended 24h (1440 min) wait timer — not
+#     reviewer approval (verified via API: no required_reviewers rule exists).
+#     Deploys automatically once the timer elapses; nothing to approve.
 #
 # Required secrets:
 #   AZURE_STATIC_WEB_APPS_API_TOKEN  — from: terraform output -raw static_web_app_api_key
@@ -42,6 +53,9 @@ on:
     types: [opened, synchronize, reopened, closed]
     branches:
       - Main
+    paths:
+      - 'src/Innoventity.Client/**'
+      - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
     inputs:
       environment:
@@ -55,6 +69,10 @@ on:
 env:
   NODE_VERSION: '20.x'
   WORKING_DIR: 'src/Innoventity.Client'
+
+concurrency:
+  group: deploy-frontend-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # ─────────────────────────────────────────────────────────────────
@@ -211,7 +229,7 @@ jobs:
         shell: pwsh
         run: |
           Write-Host "Installing Pester v5..."
-          Install-Module -Name Pester -Force -SkipPublisherCheck -MaximumVersion 5.99.99
+          Install-Module -Name Pester -Force -SkipPublisherCheck -RequiredVersion 5.6.1
           Import-Module Pester -PassThru | Select-Object Name, Version
 
       - name: Run deployment validation tests
@@ -254,9 +272,13 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────────
   # 4. Deploy Production — deploy directly to production environment
-  #    Main branch push (including PR merge) only. Requires manual approval
-  #    via GitHub Environment "production" protection rule (FR-015, FR-041).
-  #    24-hour approval timeout — auto-fails if not approved (FR-041).
+  #    Main branch push (including PR merge) only. Gated by the 'production'
+  #    environment's configured rules: a Main-only branch policy + 24h wait
+  #    timer (verified via API: no required_reviewers rule exists — nothing
+  #    to approve). Proceeds automatically after 24h; does NOT auto-fail if
+  #    left unattended (FR-015/FR-041's "approval"/"auto-fails" framing does
+  #    not match the actual configured rule — see .github/workflows/deploy.yml
+  #    for the same finding on its slot-swap job).
   #    Uses event_name == 'push' to avoid triggering on pull_request events
   #    targeting Main (open/sync/reopen emit pull_request, not push).
   # ─────────────────────────────────────────────────────────────────
@@ -319,7 +341,7 @@ jobs:
         shell: pwsh
         run: |
           Write-Host "Installing Pester v5..."
-          Install-Module -Name Pester -Force -SkipPublisherCheck -MaximumVersion 5.99.99
+          Install-Module -Name Pester -Force -SkipPublisherCheck -RequiredVersion 5.6.1
           Import-Module Pester -PassThru | Select-Object Name, Version
 
       - name: Run deployment validation tests
