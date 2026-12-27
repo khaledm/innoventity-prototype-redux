@@ -91,6 +91,7 @@ module "app_service" {
   application_insights_key   = module.monitoring.connection_string
   log_analytics_workspace_id = module.monitoring.workspace_id
   swa_hostname               = module.static_web_app.default_host_name
+  enable_staging_slot        = true  # mirrors environments/dev/core/main.tf
 }
 
 module "static_web_app" {

@@ -95,6 +95,11 @@ module "app_service" {
   # Pass the auto-generated SWA hostname so the App Service CORS allowed_origins
   # list includes the actual production URL (not a predictable naming pattern).
   swa_hostname             = module.static_web_app.default_host_name
+  # P1v3 (Premium v3, see app_service_sku above) supports deployment slots — this
+  # project has only ever had a single deployed environment ("dev"), so slot-swap
+  # blue-green deploys in deploy.yml should work here rather than being gated
+  # behind a "prod" environment that has never existed (no environments/prod/).
+  enable_staging_slot      = true
 }
 
 module "static_web_app" {

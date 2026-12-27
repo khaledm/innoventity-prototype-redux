@@ -209,10 +209,11 @@ jobs:
       - name: Deploy to App Service (zip deploy)
         run: |
           # On Main branch, deploy to staging slot (if it exists) so it can be
-          # validated before swap. Staging slots require Standard (S1+) plan and
-          # are only provisioned for prod in Terraform — guard with existence check.
-          # On feature branches, or when no staging slot exists, deploy directly
-          # to the production slot.
+          # validated before swap. The slot is provisioned by modules/app-service's
+          # enable_staging_slot variable (opt-in per environment — requires a
+          # sku_name that supports slots, Standard S1+ or above) — guard with an
+          # existence check rather than assuming it's there. On feature branches,
+          # or when no staging slot exists, deploy directly to the production slot.
           SLOT_ARG=""
           if [[ "$GITHUB_REF" == "refs/heads/Main" ]]; then
             SLOT_EXISTS=$(az webapp deployment slot list \
@@ -222,7 +223,7 @@ jobs:
             if [[ "$SLOT_EXISTS" != "0" ]]; then
               SLOT_ARG="--slot staging"
             else
-              echo "::warning::No staging slot found — deploying directly to production slot. Upgrade App Service plan to Standard (S1+) to enable blue-green deployments."
+              echo "::warning::No staging slot found — deploying directly to production slot. Set enable_staging_slot = true on the app-service module call for this environment (requires an App Service plan SKU that supports slots, Standard S1+ or above) to enable blue-green deployments."
             fi
           fi
           az webapp deploy \
@@ -266,8 +267,13 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────────
   # 6. Slot swap — promote staging → production (Main branch only)
-  #    Requires 'production' GitHub environment with required reviewers configured.
-  #    Requires Standard (S1+) App Service plan — staging slot not available on Basic.
+  #    Gated by the 'production' GitHub environment's configured protection rules
+  #    (Settings → Environments → production — currently a wait timer + branch
+  #    policy, not required reviewers; check there for the actual current rules
+  #    rather than assuming from this comment).
+  #    Requires an App Service plan SKU that supports slots (Standard S1+ or
+  #    above) AND enable_staging_slot = true on the app-service module call for
+  #    this environment — see modules/app-service/main.tf.
   # ─────────────────────────────────────────────────────────────────
   slot-swap:
     name: Swap staging → production slot
@@ -293,7 +299,7 @@ jobs:
             --query "[?name=='staging'] | length(@)" --output tsv 2>/dev/null || echo 0)
           echo "exists=$SLOT_EXISTS" >> "$GITHUB_OUTPUT"
           if [[ "$SLOT_EXISTS" == "0" ]]; then
-            echo "::warning::No staging slot found — slot-swap skipped. Upgrade App Service plan to Standard (S1+) to enable blue-green deployments."
+            echo "::warning::No staging slot found — slot-swap skipped. Set enable_staging_slot = true on the app-service module call for this environment (requires an App Service plan SKU that supports slots, Standard S1+ or above) to enable blue-green deployments."
           fi
 
       - name: Swap slots

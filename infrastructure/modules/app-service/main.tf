@@ -1,5 +1,5 @@
 # modules/app-service/main.tf
-# Azure App Service Plan + Linux Web App + (prod) staging slot
+# Azure App Service Plan + Linux Web App + optional staging slot
 #
 # App Service Configuration keys are mapped to ASP.NET Core config using __ as separator:
 #   Jwt__SigningKey            → IConfiguration["Jwt:SigningKey"]
@@ -80,6 +80,12 @@ variable "log_analytics_workspace_id" {
 variable "swa_hostname" {
   type        = string
   description = "Default hostname of the Azure Static Web App (without https://) — wired from module.static_web_app.default_host_name. Added to CORS allowed_origins so the SPA can call the API cross-origin."
+}
+
+variable "enable_staging_slot" {
+  type        = bool
+  default     = false
+  description = "Provision a 'staging' deployment slot for blue-green deploys via deploy.yml's slot-swap job. Decoupled from var.environment's literal value — this project has only ever had a single deployed Terraform environment ('dev'), and slots require a sku_name that supports them (Standard S1+ or above), not a specific environment name. Opt in explicitly per environment/module-caller."
 }
 
 # ─────────────────────────────────────────────────────────────────
@@ -179,11 +185,13 @@ resource "azurerm_linux_web_app" "main" {
 }
 
 # ─────────────────────────────────────────────────────────────────
-# Staging slot — prod only, used by deploy.yml slot-swap job
+# Staging slot — opt-in via enable_staging_slot, used by deploy.yml slot-swap job.
+# Requires sku_name to support slots (Standard S1+ or above) — not enforced here;
+# Azure itself will reject the apply with a clear error if sku_name doesn't support it.
 # ─────────────────────────────────────────────────────────────────
 
 resource "azurerm_linux_web_app_slot" "staging" {
-  count          = var.environment == "prod" ? 1 : 0
+  count          = var.enable_staging_slot ? 1 : 0
   name           = "staging"
   app_service_id = azurerm_linux_web_app.main.id
   https_only     = true
@@ -256,6 +264,6 @@ output "app_service_name" {
 }
 
 output "staging_hostname" {
-  value       = var.environment == "prod" ? azurerm_linux_web_app_slot.staging[0].default_hostname : null
-  description = "Staging slot hostname (prod only)"
+  value       = var.enable_staging_slot ? azurerm_linux_web_app_slot.staging[0].default_hostname : null
+  description = "Staging slot hostname (null when enable_staging_slot = false)"
 }
