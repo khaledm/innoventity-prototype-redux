@@ -46,8 +46,8 @@ Thumbs.db
 *.swp
 *.log
 
-# EF Core migrations (keep migration files, ignore temporary)
-**/Migrations/*.Designer.cs
+# EF Core migrations: commit every generated file, INCLUDING *.Designer.cs.
+# The [Migration] attribute lives there; without it CI finds no migrations to apply.
 
 # Temporary development files
 commit-*.txt
