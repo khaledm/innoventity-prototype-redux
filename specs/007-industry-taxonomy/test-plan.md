@@ -504,7 +504,7 @@ Repeat the test with five new people after any change.
 
 ## 6. Known failures and limits
 
-There are no known failures. INN-9, INN-10 and SEL-5 check two older bugs, KF-1 and KF-2, which are now fixed. If one of them fails, the bug has come back: see [KNOWN-BUGS.md](../../docs/KNOWN-BUGS.md).
+There are no known failures. INN-9, INN-10 and SEL-5 check two older bugs that are now fixed: other accounts could open drafts and see owners' email addresses, and an innovation could be submitted again after its partners were selected. If one of these tests fails, the bug has come back.
 
 These limits are not failures of this plan:
 
@@ -519,7 +519,7 @@ The feature is ready to release when:
 
 - [x] AUT-1 to AUT-6 pass.
 - [x] Every manual test passes.
-- [x] The regression tests listed in [KNOWN-BUGS.md](../../docs/KNOWN-BUGS.md) have been written and pass.
+- [x] The regression tests for the two older bugs in section 6 have been written and pass.
 - [x] SC-001 meets the pass mark in section 5.1.
 - [ ] DEP-1 passes after the merge.
 

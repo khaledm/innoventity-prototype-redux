@@ -110,7 +110,7 @@ The `industryId` to `id` rename on `GET /industries` and the rows marked T053 an
 | `GET /industries` returns a flat list of `{ industryId, name }` | Nested four-level tree; every node has `id` and `name`; disabled nodes omitted |
 | Submit validation key `market.TargetIndustries` | `market.TargetSubsectors` |
 
-This branch also fixes two older bugs, described in [KNOWN-BUGS.md](../../docs/KNOWN-BUGS.md). `GET /innovations/{id}` returns `404` for another actor's draft, and `null` for `owner.email` unless the caller is the owner (approved on 2026-12-28). `PATCH /innovations/{id}/submit` returns `409` after partners are selected.
+This branch also fixes two older bugs. `GET /innovations/{id}` returns `404` for another actor's draft, and `null` for `owner.email` unless the caller is the owner (approved on 2026-12-28). `PATCH /innovations/{id}/submit` returns `409` after partners are selected.
 
 Old parameter and property names are ignored rather than rejected, so an un-updated caller gets no error.
 
