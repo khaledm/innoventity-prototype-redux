@@ -664,7 +664,7 @@ public class SelectPartnersTests : IDisposable
         Assert.Equal(ResponseStatus.Rejected, cRejectedResponse!.Status);
     }
 
-    // KF-2: submitting again after a real selection must not reopen the innovation (platform spec R5.3)
+    // Submitting again after a real selection must not reopen the innovation (platform spec R5.3)
     [Fact]
     public async Task SelectPartners_ThenSubmitAgain_DoesNotReopenTheInnovation()
     {

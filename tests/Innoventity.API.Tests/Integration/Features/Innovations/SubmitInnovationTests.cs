@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Innoventity.API.Tests.Integration.Features.Innovations;
 
@@ -500,7 +499,7 @@ public class SubmitInnovationTests : IDisposable
         Assert.Equal("Innovation is already published. Published innovations cannot be submitted again.", problem.GetProperty("detail").GetString());
     }
 
-    // KF-2: only a draft can be submitted; a partner selection is final (platform spec R5.3)
+    // Only a draft can be submitted; a partner selection is final (platform spec R5.3)
     [Theory]
     [InlineData(InnovationStatus.Published, "Innovation is already published. Published innovations cannot be submitted again.")]
     [InlineData(InnovationStatus.PartnersSelected, "Partners have already been selected for this innovation. It cannot be submitted again.")]
