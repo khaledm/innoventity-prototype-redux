@@ -22,6 +22,11 @@ module.exports = {
     secure: false,
     changeOrigin: true
   },
+  '/actors': {
+    target: 'http://localhost:5073',
+    secure: false,
+    changeOrigin: true
+  },
   '/bids': {
     target: 'http://localhost:5073',
     secure: false,

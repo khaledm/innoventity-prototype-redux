@@ -32,7 +32,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test';
  *
  * Required environment variables (set in e2e-nightly.yml):
  *   E2E_API_URL  — backend API base URL (https://innoventity-dev-api.azurewebsites.net)
- *   BASE_URL     — Angular SPA URL      (https://innoventity-dev-web.azurestaticapps.net)
+ *   BASE_URL     — Angular SPA URL      (https://polite-ocean-0d8d46a03.5.azurestaticapps.net)
  */
 
 // ---------------------------------------------------------------------------

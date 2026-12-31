@@ -49,7 +49,7 @@ describe('InnovationsService', () => {
     status: 'Published',
     createdAt: '2024-01-01T00:00:00Z',
     submittedAt: '2024-01-15T00:00:00Z',
-    targetIndustries: [{ industryId: 'TECH-001', name: 'Technology' }]
+    targetSubsectors: [{ subsectorId: 'IND04-SS01-SC01-SB03', name: 'Software' }]
   };
 
   const mockListResponse: InnovationListResponse = {
@@ -64,7 +64,7 @@ describe('InnovationsService', () => {
         status: 'Published',
         submittedAt: '2024-01-15T00:00:00Z',
         owner: { actorId: 'actor-1', firstName: 'Alice', lastName: 'Smith', displayName: 'Alice Smith' },
-        targetIndustries: ['Technology'],
+        targetSubsectors: ['Technology'],
         partnersNeeded: []
       }
     ],
@@ -110,7 +110,7 @@ describe('InnovationsService', () => {
 
     it('should append query params when provided', async () => {
       const listPromise = service.listInnovations({
-        industryId: 'HLTH-001',
+        taxonomyNodeId: 'IND03',
         researchCategory: 'Engineering',
         page: 2,
         pageSize: 10
@@ -118,7 +118,7 @@ describe('InnovationsService', () => {
 
       const req = httpMock.expectOne(r =>
         r.url === '/innovations' &&
-        r.params.get('industryId') === 'HLTH-001' &&
+        r.params.get('taxonomyNodeId') === 'IND03' &&
         r.params.get('researchCategory') === 'Engineering' &&
         r.params.get('page') === '2' &&
         r.params.get('pageSize') === '10'
@@ -246,6 +246,138 @@ describe('InnovationsService', () => {
 
       service.clearError();
       expect(service.error()).toBeNull();
+    });
+  });
+
+  describe('createInnovation', () => {
+    const request = {
+      title: 'T', productType: 'P', researchCategory: 'Engineering', researchBackground: 'B',
+      hasIPR: true, hasRightToUse: true, targetSubsectorIds: ['IND04-SS01-SC01-SB03']
+    };
+
+    it('should POST the request, including target Subsector IDs', async () => {
+      const promise = service.createInnovation(request);
+      const req = httpMock.expectOne('/innovations');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body.targetSubsectorIds).toEqual(['IND04-SS01-SC01-SB03']);
+      const created = { innovationId: 'new-id', ideaToken: 't', status: 'Draft', createdAt: 'now', ownerId: 'o' };
+      req.flush(created, { status: 201, statusText: 'Created' });
+
+      expect(await promise).toEqual({ success: true, data: created });
+    });
+
+    it('should surface the first API validation message on 400', async () => {
+      const promise = service.createInnovation(request);
+      httpMock.expectOne('/innovations').flush(
+        { errors: { TargetSubsectorIds: ['Unknown or disabled Subsector'] } },
+        { status: 400, statusText: 'Bad Request' });
+
+      expect(await promise).toEqual({ success: false, error: 'Unknown or disabled Subsector' });
+    });
+
+    it.each([
+      [400, 'One or more fields are invalid.'],
+      [401, 'Please log in to create an innovation.'],
+      [403, 'Only Idea Generator actors can create innovations.'],
+      [500, 'Failed to create innovation.']
+    ])('should map status %i to a readable message', async (status, message) => {
+      const promise = service.createInnovation(request);
+      httpMock.expectOne('/innovations').flush({}, { status, statusText: 'Error' });
+
+      expect(await promise).toEqual({ success: false, error: message });
+    });
+  });
+
+  describe('updateInnovation', () => {
+    it('should PUT the changes to the innovation', async () => {
+      const promise = service.updateInnovation('id-1', { targetSubsectorIds: [] });
+      const req = httpMock.expectOne('/innovations/id-1');
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ targetSubsectorIds: [] });
+      req.flush({ innovationId: 'id-1' });
+
+      expect((await promise).success).toBe(true);
+    });
+
+    it.each([
+      [400, 'One or more fields are invalid.'],
+      [401, 'Please log in to update this innovation.'],
+      [403, 'Only the innovation owner can update this innovation.'],
+      [409, 'Only draft innovations can be edited.'],
+      [500, 'Failed to update innovation.']
+    ])('should map status %i to a readable message', async (status, message) => {
+      const promise = service.updateInnovation('id-1', {});
+      httpMock.expectOne('/innovations/id-1').flush({}, { status, statusText: 'Error' });
+
+      expect(await promise).toEqual({ success: false, error: message });
+    });
+  });
+
+  describe('submitInnovation', () => {
+    it('should PATCH the submit endpoint and return the published state', async () => {
+      const promise = service.submitInnovation('id-1');
+      const req = httpMock.expectOne('/innovations/id-1/submit');
+      expect(req.request.method).toBe('PATCH');
+      const published = { innovationId: 'id-1', status: 'Published', submittedAt: '2026-12-28T00:00:00Z' };
+      req.flush(published);
+
+      expect(await promise).toEqual({ success: true, data: published });
+    });
+
+    it('should return every validation message on 400', async () => {
+      const promise = service.submitInnovation('id-1');
+      httpMock.expectOne('/innovations/id-1/submit').flush(
+        {
+          errors: {
+            'market.TargetSubsectors': ['At least one target industry is required'],
+            'product.ProductDescription': ['Product description is required']
+          }
+        },
+        { status: 400, statusText: 'Bad Request' });
+
+      expect(await promise).toEqual({
+        success: false,
+        error: 'This draft is not ready to submit yet.',
+        validationErrors: ['At least one target industry is required', 'Product description is required']
+      });
+    });
+
+    it('should cope with a 400 that carries no details', async () => {
+      const promise = service.submitInnovation('id-1');
+      httpMock.expectOne('/innovations/id-1/submit').flush(null, { status: 400, statusText: 'Bad Request' });
+
+      expect((await promise).validationErrors).toEqual([]);
+    });
+
+    it.each([
+      [401, 'Please log in to submit this innovation.'],
+      [403, 'Only the innovation owner can submit this innovation.'],
+      [409, 'This innovation is already published.'],
+      [500, 'Failed to submit innovation.']
+    ])('should map status %i to a readable message', async (status, message) => {
+      const promise = service.submitInnovation('id-1');
+      httpMock.expectOne('/innovations/id-1/submit').flush({}, { status, statusText: 'Error' });
+
+      expect(await promise).toEqual({ success: false, error: message });
+    });
+  });
+
+  describe('listMatchingInnovations', () => {
+    it('should return the matches', async () => {
+      const promise = service.listMatchingInnovations();
+      httpMock.expectOne('/innovations/matching').flush([]);
+
+      expect(await promise).toEqual({ success: true, data: [] });
+    });
+
+    it.each([
+      [401, 'Please log in to view matching innovations.'],
+      [500, 'Failed to load matching innovations.']
+    ])('should map status %i to a readable message', async (status, message) => {
+      const promise = service.listMatchingInnovations();
+      httpMock.expectOne('/innovations/matching').flush({}, { status, statusText: 'Error' });
+
+      expect(await promise).toEqual({ success: false, error: message });
     });
   });
 });

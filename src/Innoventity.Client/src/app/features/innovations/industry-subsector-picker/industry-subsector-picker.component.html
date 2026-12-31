@@ -1,0 +1,89 @@
+<div class="picker-container">
+  <mat-form-field appearance="outline" class="search-field">
+    <mat-label>Search Subsectors by name</mat-label>
+    <input matInput [value]="searchTerm()" (input)="onSearchInput($any($event.target).value)" placeholder="e.g. Software">
+    <mat-icon matSuffix>search</mat-icon>
+  </mat-form-field>
+
+  @if (!filterMode && selectedIds.length > 0) {
+    <mat-chip-set class="selected-chips">
+      @for (id of selectedIds; track id) {
+        <mat-chip (removed)="removeSelection(id)">
+          {{ selectedName(id) }}
+          <button type="button" matChipRemove [attr.aria-label]="'Remove ' + selectedName(id)"><mat-icon>cancel</mat-icon></button>
+        </mat-chip>
+      }
+    </mat-chip-set>
+  }
+
+  @if (loading()) {
+    <p>Loading industry taxonomy...</p>
+  } @else if (loadFailed()) {
+    <p class="load-error" role="alert">
+      The industry list could not be loaded.
+      <button type="button" mat-button color="primary" (click)="load()">Try again</button>
+    </p>
+  } @else if (searchTerm().trim().length > 0) {
+    <div class="search-results">
+      @for (leaf of filteredLeaves(); track leaf.subsector.id) {
+        <button type="button" mat-stroked-button class="result-row"
+                (click)="filterMode ? selectNode(leaf.subsector) : toggleSelection(leaf.subsector.id)">
+          @if (!filterMode) {
+            <mat-icon>{{ isSelected(leaf.subsector.id) ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
+          }
+          <span class="result-text">
+            <span class="result-name">{{ leaf.subsector.name }}</span>
+            <span class="result-path">{{ leaf.path }}</span>
+          </span>
+        </button>
+      }
+      @if (filteredLeaves().length === 0) {
+        <p class="no-results">No matching Subsectors.</p>
+      }
+    </div>
+  } @else {
+    <div class="drill-down">
+      @for (industry of tree(); track industry.id) {
+        <mat-expansion-panel>
+          <mat-expansion-panel-header>{{ industry.name }}</mat-expansion-panel-header>
+          @if (filterMode) {
+            <button type="button" mat-button color="primary" class="branch-filter-button" (click)="selectNode(industry)">
+              Filter by all of "{{ industry.name }}"
+            </button>
+          }
+          @for (superSector of industry.superSectors; track superSector.id) {
+            <mat-expansion-panel>
+              <mat-expansion-panel-header>{{ superSector.name }}</mat-expansion-panel-header>
+              @if (filterMode) {
+                <button type="button" mat-button color="primary" class="branch-filter-button" (click)="selectNode(superSector)">
+                  Filter by all of "{{ superSector.name }}"
+                </button>
+              }
+              @for (sector of superSector.sectors; track sector.id) {
+                <mat-expansion-panel>
+                  <mat-expansion-panel-header>{{ sector.name }}</mat-expansion-panel-header>
+                  @if (filterMode) {
+                    <button type="button" mat-button color="primary" class="branch-filter-button" (click)="selectNode(sector)">
+                      Filter by all of "{{ sector.name }}"
+                    </button>
+                  }
+                  <div class="subsector-list">
+                    @for (subsector of sector.subsectors; track subsector.id) {
+                      <button type="button" mat-stroked-button class="subsector-row"
+                              (click)="filterMode ? selectNode(subsector) : toggleSelection(subsector.id)">
+                        @if (!filterMode) {
+                          <mat-icon>{{ isSelected(subsector.id) ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
+                        }
+                        {{ subsector.name }}
+                      </button>
+                    }
+                  </div>
+                </mat-expansion-panel>
+              }
+            </mat-expansion-panel>
+          }
+        </mat-expansion-panel>
+      }
+    </div>
+  }
+</div>

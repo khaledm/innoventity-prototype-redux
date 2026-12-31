@@ -20,7 +20,7 @@ describe('InnovationsListComponent', () => {
         status: 'Published',
         submittedAt: '2024-03-01T00:00:00Z',
         owner: { actorId: 'actor-1', firstName: 'Alice', lastName: 'Smith', displayName: 'Alice Smith' },
-        targetIndustries: ['Technology', 'Healthcare'],
+        targetSubsectors: ['Software', 'Medical Equipment'],
         partnersNeeded: []
       },
       {
@@ -29,7 +29,7 @@ describe('InnovationsListComponent', () => {
         status: 'Published',
         submittedAt: '2024-04-15T00:00:00Z',
         owner: { actorId: 'actor-2', firstName: 'Bob', lastName: 'Jones', displayName: 'Bob Jones' },
-        targetIndustries: ['Healthcare'],
+        targetSubsectors: ['Medical Equipment'],
         partnersNeeded: []
       }
     ],
@@ -217,10 +217,126 @@ describe('InnovationsListComponent', () => {
       fixture.detectChanges();
       await fixture.whenStable();
 
-      const viewButton = fixture.nativeElement.querySelector('button');
+      const viewButton = fixture.nativeElement.querySelector('mat-card-actions button');
       viewButton?.click();
 
       expect(mockRouter.navigate).toHaveBeenCalledWith(['/innovations', 'inno-id-1']);
+    });
+  });
+
+  describe('taxonomy filter', () => {
+    const technology = { id: 'IND04', name: 'Technology' };
+    const empty = { success: true, data: { ...mockListResponse, items: [], totalCount: 0 } };
+
+    beforeEach(async () => {
+      mockInnovationsService.listInnovations.mockResolvedValue({ success: true, data: mockListResponse });
+      fixture = TestBed.createComponent(InnovationsListComponent);
+      component = fixture.componentInstance;
+      await component.ngOnInit();
+    });
+
+    it('should request the chosen node, name it, and explain an empty branch', async () => {
+      mockInnovationsService.listInnovations.mockResolvedValue(empty);
+      await component.onFilterNodeSelected(technology);
+      fixture.detectChanges();
+
+      expect(mockInnovationsService.listInnovations).toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04', page: 1, pageSize: 20 });
+      expect(component.showFilterPicker()).toBe(false);
+      const text = fixture.nativeElement.textContent;
+      expect(text).toContain('Showing: Technology');
+      expect(text).toContain('No published innovations match this filter');
+      expect(text).not.toContain('There are no published innovations yet');
+    });
+
+    it('should reload everything when the filter is cleared', async () => {
+      await component.onFilterNodeSelected(technology);
+      await component.clearFilter();
+
+      expect(mockInnovationsService.listInnovations).toHaveBeenLastCalledWith({ taxonomyNodeId: undefined, page: 1, pageSize: 20 });
+      expect(component.activeFilter()).toBeNull();
+    });
+
+    it('should clear an earlier error once a reload succeeds', async () => {
+      mockInnovationsService.listInnovations.mockResolvedValueOnce({ success: false, error: 'down' });
+      await component.onFilterNodeSelected(technology);
+      expect(component.error()).toBe('down');
+
+      await component.clearFilter();
+      expect(component.error()).toBeNull();
+      expect(component.innovations()).toHaveLength(2);
+    });
+
+    it('should ignore a slow response for a filter that has since changed', async () => {
+      let resolveSlow!: (value: unknown) => void;
+      mockInnovationsService.listInnovations.mockReturnValueOnce(new Promise(r => (resolveSlow = r)));
+      const slow = component.onFilterNodeSelected(technology);
+      await component.clearFilter();
+
+      resolveSlow(empty);
+      await slow;
+
+      expect(component.innovations()).toHaveLength(2);
+    });
+  });
+
+  describe('paging', () => {
+    const technology = { id: 'IND04', name: 'Technology' };
+    const manyMatches = { success: true, data: { ...mockListResponse, totalCount: 45 } };
+    const paginator = () => fixture.nativeElement.querySelector('mat-paginator');
+    const nextButton = (): HTMLButtonElement =>
+      fixture.nativeElement.querySelector('button.mat-mdc-paginator-navigation-next');
+
+    async function render(response: unknown): Promise<void> {
+      mockInnovationsService.listInnovations.mockResolvedValue(response);
+      fixture = TestBed.createComponent(InnovationsListComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('should reach the later matches of a filter, keeping the filter', async () => {
+      await render(manyMatches);
+      await component.onFilterNodeSelected(technology);
+      fixture.detectChanges();
+
+      nextButton().click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(mockInnovationsService.listInnovations)
+        .toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04', page: 2, pageSize: 20 });
+      expect(paginator().textContent).toContain('21 – 40 of 45');
+    });
+
+    it('should return to the first page when the filter changes', async () => {
+      await render(manyMatches);
+      await component.onPageChange({ pageIndex: 2, pageSize: 20, length: 45 });
+      expect(component.page()).toBe(3);
+
+      await component.onFilterNodeSelected(technology);
+
+      expect(mockInnovationsService.listInnovations)
+        .toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04', page: 1, pageSize: 20 });
+    });
+
+    it('should offer no pages when everything fits on one', async () => {
+      await render({ success: true, data: mockListResponse });
+
+      expect(paginator()).toBeNull();
+    });
+
+    it('should ignore a slow response for a page that has since been left', async () => {
+      await render(manyMatches);
+      let resolveSlow!: (value: unknown) => void;
+      mockInnovationsService.listInnovations.mockReturnValueOnce(new Promise(r => (resolveSlow = r)));
+      const slow = component.onPageChange({ pageIndex: 1, pageSize: 20, length: 45 });
+      await component.onPageChange({ pageIndex: 0, pageSize: 20, length: 45 });
+
+      resolveSlow({ success: true, data: { ...mockListResponse, items: [], totalCount: 0 } });
+      await slow;
+
+      expect(component.innovations()).toHaveLength(2);
     });
   });
 });

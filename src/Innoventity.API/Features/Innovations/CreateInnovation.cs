@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Industries;
 using Innoventity.API.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +62,17 @@ public static class CreateInnovation
                 });
             }
 
+            // Reject unknown or disabled target Subsector IDs (007-industry-taxonomy FR-009)
+            var (targetSubsectors, subsectorError) =
+                await context.FindSelectableSubsectorsAsync(request.TargetSubsectorIds ?? []);
+            if (subsectorError != null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["targetSubsectorIds"] = new[] { subsectorError }
+                });
+            }
+
             // Create innovation entity with Draft status (Spec §US2)
             var innovation = new Innovation
             {
@@ -104,17 +116,10 @@ public static class CreateInnovation
                 SubmittedAt = null // Not published yet
             };
 
-            // Add target industries if provided
-            if (request.TargetIndustryIds != null && request.TargetIndustryIds.Any())
+            // Add target Subsectors (optional for drafts)
+            foreach (var subsector in targetSubsectors)
             {
-                var industries = await context.Industries
-                    .Where(i => request.TargetIndustryIds.Contains(i.Id))
-                    .ToListAsync();
-
-                foreach (var industry in industries)
-                {
-                    innovation.TargetIndustries.Add(industry);
-                }
+                innovation.TargetSubsectors.Add(subsector);
             }
 
             context.Innovations.Add(innovation);
@@ -248,9 +253,9 @@ public record CreateInnovationRequest
     public string? AdvantageKeywords { get; init; }
 
     /// <summary>
-    /// Target industry IDs (optional for drafts - Spec §US2 API Contract)
+    /// Target leaf Subsector IDs (optional for drafts - 007-industry-taxonomy FR-002).
     /// </summary>
-    public List<string>? TargetIndustryIds { get; init; }
+    public List<string>? TargetSubsectorIds { get; init; }
 
     /// <summary>
     /// Partners needed: RD, Manufacturing, SalesMarketing, Investor (optional for drafts)

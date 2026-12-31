@@ -1,0 +1,166 @@
+openapi: 3.0.3
+info:
+  title: Innoventity Industry Taxonomy Contracts
+  version: 1.0.0
+paths:
+  /industries:
+    get:
+      summary: Get the complete taxonomy tree
+      responses:
+        "200":
+          description: Industries with nested Supersectors, Sectors, and Subsectors
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Industry"
+  /innovations:
+    get:
+      summary: List published innovations
+      parameters:
+        - name: taxonomyNodeId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Published innovations matching the optional taxonomy branch
+    post:
+      summary: Create a draft innovation with target Subsectors
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InnovationTargetUpdate"
+      responses:
+        "201":
+          description: Draft innovation created with the given target Subsector IDs
+        "400":
+          description: Unknown or disabled Subsector ID
+  /innovations/{id}:
+    put:
+      summary: Update an innovation's target Subsectors
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InnovationTargetUpdate"
+      responses:
+        "200":
+          description: Innovation updated; target Subsector IDs replaced
+        "400":
+          description: Unknown or disabled Subsector ID
+  /actors/me/industry-affiliations:
+    get:
+      summary: Get the current actor's Subsector affiliations
+      responses:
+        "200":
+          description: Affiliations, or an empty list for a partner with no selections
+        "403":
+          description: Current actor type is not eligible
+    put:
+      summary: Replace the current actor's Subsector affiliations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AffiliationUpdate"
+      responses:
+        "200":
+          description: Affiliations updated
+        "400":
+          description: Unknown or disabled Subsector
+        "403":
+          description: Current actor type is not eligible
+  /innovations/matching:
+    get:
+      summary: Get published innovations intersecting the actor's Subsector affiliations
+      responses:
+        "200":
+          description: Matching innovations
+        "403":
+          description: Current actor type is not eligible
+components:
+  schemas:
+    Industry:
+      type: object
+      required: [id, name, superSectors]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        superSectors:
+          type: array
+          items:
+            $ref: "#/components/schemas/IndustrySuperSector"
+    IndustrySuperSector:
+      type: object
+      required: [id, name, sectors]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        sectors:
+          type: array
+          items:
+            $ref: "#/components/schemas/IndustrySector"
+    IndustrySector:
+      type: object
+      required: [id, name, subsectors]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        subsectors:
+          type: array
+          items:
+            $ref: "#/components/schemas/IndustrySubsector"
+    IndustrySubsector:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    InnovationTargetUpdate:
+      type: object
+      required: [targetSubsectorIds]
+      properties:
+        targetSubsectorIds:
+          type: array
+          description: Leaf IndustrySubsector IDs; may span more than one top-level Industry. Draft state allows zero; submission requires at least one.
+          items:
+            type: string
+    AffiliationUpdate:
+      type: object
+      required: [subsectorIds]
+      properties:
+        subsectorIds:
+          type: array
+          items:
+            type: string

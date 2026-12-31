@@ -1,0 +1,58 @@
+<div class="matching-container">
+  <h1 class="page-title">Matching Innovations</h1>
+
+  @if (loading()) {
+    <mat-spinner diameter="40"></mat-spinner>
+  } @else if (!isEligible()) {
+    <p>Matching innovations are only available to Manufacturing, Sales &amp; Marketing, and R&amp;D actors.</p>
+  } @else if (!hasAffiliations()) {
+    <mat-card class="empty-card">
+      <mat-card-content>
+        <div class="empty-message">
+          <mat-icon>info</mat-icon>
+          <h2>Declare Your Affiliations First</h2>
+          <p>You haven't declared any industry affiliations yet. Declare at least one to see innovations matching your specialization.</p>
+          <button mat-raised-button color="primary" (click)="goToAffiliations()">Declare Affiliations</button>
+        </div>
+      </mat-card-content>
+    </mat-card>
+  } @else if (error()) {
+    <mat-card class="error-card">
+      <mat-card-content>
+        <p>{{ error() }}</p>
+      </mat-card-content>
+    </mat-card>
+  } @else if (matches().length === 0) {
+    <mat-card class="empty-card">
+      <mat-card-content>
+        <div class="empty-message">
+          <mat-icon>lightbulb</mat-icon>
+          <h2>No Matching Innovations</h2>
+          <p>No published innovations currently target your affiliated Subsectors.</p>
+        </div>
+      </mat-card-content>
+    </mat-card>
+  } @else {
+    <div class="matches-grid">
+      @for (innovation of matches(); track innovation.innovationId) {
+        <mat-card class="match-card">
+          <mat-card-header>
+            <mat-card-title>{{ innovation.title }}</mat-card-title>
+            <mat-card-subtitle>{{ innovation.productType }}</mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content>
+            <p>{{ innovation.ownerDisplayName }}</p>
+            <mat-chip-set>
+              @for (subsector of innovation.targetSubsectors; track subsector) {
+                <mat-chip>{{ subsector }}</mat-chip>
+              }
+            </mat-chip-set>
+          </mat-card-content>
+          <mat-card-actions>
+            <button mat-raised-button color="primary" (click)="viewDetail(innovation.innovationId)">View Details</button>
+          </mat-card-actions>
+        </mat-card>
+      }
+    </div>
+  }
+</div>

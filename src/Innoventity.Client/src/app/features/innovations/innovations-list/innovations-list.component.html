@@ -1,6 +1,27 @@
 <div class="innovations-list-container">
   <h1 class="page-title">Published Innovations</h1>
 
+  <div class="filter-bar">
+    <button mat-stroked-button (click)="showFilterPicker.set(!showFilterPicker())">
+      <mat-icon>filter_list</mat-icon>
+      {{ activeFilter() ? 'Change Filter' : 'Filter by Industry' }}
+    </button>
+    @if (activeFilter(); as filter) {
+      <span class="active-filter">Showing: <strong>{{ filter.name }}</strong></span>
+      <button mat-button (click)="clearFilter()">
+        <mat-icon>close</mat-icon>
+        Clear Filter
+      </button>
+    }
+  </div>
+
+  @if (showFilterPicker()) {
+    <app-industry-subsector-picker
+      [filterMode]="true"
+      (nodeSelected)="onFilterNodeSelected($event)">
+    </app-industry-subsector-picker>
+  }
+
   @if (loading()) {
     <div class="loading-spinner">
       <mat-spinner diameter="50"></mat-spinner>
@@ -27,7 +48,11 @@
           <div class="empty-message">
             <mat-icon>lightbulb</mat-icon>
             <h2>No Innovations Found</h2>
-            <p>There are no published innovations yet.</p>
+            @if (activeFilter()) {
+              <p>No published innovations match this filter. Try a broader branch or clear the filter.</p>
+            } @else {
+              <p>There are no published innovations yet.</p>
+            }
           </div>
         </mat-card-content>
       </mat-card>
@@ -52,11 +77,11 @@
                   <mat-icon>person</mat-icon>
                   {{ innovation.owner.displayName }}
                 </span>
-                @if (innovation.targetIndustries.length > 0) {
+                @if (innovation.targetSubsectors.length > 0) {
                   <div class="industries">
                     <mat-chip-set>
-                      @for (industry of innovation.targetIndustries; track industry) {
-                        <mat-chip>{{ industry }}</mat-chip>
+                      @for (subsector of innovation.targetSubsectors; track subsector) {
+                        <mat-chip>{{ subsector }}</mat-chip>
                       }
                     </mat-chip-set>
                   </div>
@@ -78,6 +103,17 @@
           </mat-card>
         }
       </div>
+    }
+
+    @if (totalCount() > pageSize) {
+      <mat-paginator
+        aria-label="Pages of innovations"
+        [length]="totalCount()"
+        [pageSize]="pageSize"
+        [pageIndex]="page() - 1"
+        [hidePageSize]="true"
+        (page)="onPageChange($event)">
+      </mat-paginator>
     }
   }
 </div>

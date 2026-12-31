@@ -15,7 +15,7 @@ Endpoint URLs and HTTP methods are unchanged from pre-006 (FR-007: "endpoint add
   "id": "guid",
   "ideaToken": "guid",
   "ownerId": "guid",
-  "owner": { "id": "...", "firstName": "...", "lastName": "...", "displayName": "...", "email": "...", "actorType": "..." },
+  "owner": { "id": "...", "firstName": "...", "lastName": "...", "displayName": "...", "email": "string|null (null unless the caller is the owner)", "actorType": "..." },
   "ideaSummary": {
     "title": "string",
     "productType": "string",

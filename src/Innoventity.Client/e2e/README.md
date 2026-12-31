@@ -169,6 +169,15 @@ await loginViaUI(page, email, password, 'IdeaGenerator');
   3. Login via UI (Angular login component)
   4. View innovation detail via UI (Angular innovation-detail component)
 
+### Industry Taxonomy: Targeting, Discovery, Affiliations, Matching
+
+- **File**: `e2e/industry-taxonomy.spec.ts`
+- **Scenarios**:
+  1. An idea owner picks Subsectors by drill-down and by search, then publishes
+  2. Discovery filtered by a whole industry, a sibling leaf, and the exact leaf
+  3. An R&D partner declares an affiliation and sees the matching innovation
+  4. Long Subsector names and paths stay readable in the picker at phone width
+
 ## Best Practices Followed
 
 1. **API for Setup**: Uses Playwright's request context to call backend API for registration/activation (faster, more reliable than UI automation for setup)

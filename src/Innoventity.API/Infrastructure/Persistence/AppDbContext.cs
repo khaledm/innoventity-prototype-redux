@@ -1,5 +1,6 @@
 using Innoventity.API.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Innoventity.API.Infrastructure.Persistence;
 
@@ -8,6 +9,9 @@ public class AppDbContext : DbContext
     public AppDbContext(DbContextOptions<AppDbContext> options)
         : base(options)
     {
+        // Leave EF's own "association has been severed" check until SaveChanges, so that deleting a
+        // taxonomy node that is in use always fails with the domain model's message (FR-009).
+        ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges;
     }
 
     /// <summary>
@@ -21,15 +25,70 @@ public class AppDbContext : DbContext
     public DbSet<Innovation> Innovations => Set<Innovation>();
 
     /// <summary>
-    /// Industries for innovation targeting and actor affiliation
+    /// Root nodes of the 4-level industry taxonomy (007-industry-taxonomy)
     /// </summary>
     public DbSet<Industry> Industries => Set<Industry>();
+
+    /// <summary>Second taxonomy level</summary>
+    public DbSet<IndustrySuperSector> IndustrySuperSectors => Set<IndustrySuperSector>();
+
+    /// <summary>Third taxonomy level</summary>
+    public DbSet<IndustrySector> IndustrySectors => Set<IndustrySector>();
+
+    /// <summary>Leaf taxonomy level: what Innovations target and partner Actors affiliate with</summary>
+    public DbSet<IndustrySubsector> IndustrySubsectors => Set<IndustrySubsector>();
 
     /// <summary>
     /// Formal responses (typed partnership proposals) submitted by actors for innovations.
     /// TPH hierarchy: Manufacturing / SalesMarketing / ResearchDevelopment / Investor (Spec 005).
     /// </summary>
     public DbSet<FormalResponse> FormalResponses => Set<FormalResponse>();
+
+    /// <summary>
+    /// Reads from the database whether a taxonomy node, at any level, is in use (FR-009).
+    /// </summary>
+    public async Task<TaxonomyNodeUsage> GetTaxonomyNodeUsageAsync(
+        string nodeId, CancellationToken cancellationToken = default) =>
+        new(nodeId, await ReferencedSubsectorsIn(nodeId).AnyAsync(cancellationToken));
+
+    /// <summary>Every save passes through here or the async overload, so no caller can delete a node in use.</summary>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        foreach (var node in TaxonomyNodesToDelete())
+        {
+            node.EnsureDeletable(new TaxonomyNodeUsage(node.Id, ReferencedSubsectorsIn(node.Id).Any()));
+        }
+
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        foreach (var node in TaxonomyNodesToDelete())
+        {
+            node.EnsureDeletable(await GetTaxonomyNodeUsageAsync(node.Id, cancellationToken));
+        }
+
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private List<TaxonomyNode> TaxonomyNodesToDelete() =>
+        ChangeTracker.Entries<TaxonomyNode>()
+            .Where(entry => entry.State == EntityState.Deleted)
+            .Select(entry => entry.Entity)
+            .ToList();
+
+    /// <summary>Subsectors at or below the node that an Innovation targets or an Actor is affiliated with.</summary>
+    private IQueryable<IndustrySubsector> ReferencedSubsectorsIn(string nodeId) =>
+        IndustrySubsectors
+            .Where(s =>
+                s.Id == nodeId ||
+                s.SectorId == nodeId ||
+                s.Sector!.SuperSectorId == nodeId ||
+                s.Sector!.SuperSector!.IndustryId == nodeId)
+            .Where(s => s.TargetingInnovations.Any() || s.AffiliatedActors.Any());
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -250,27 +309,17 @@ public class AppDbContext : DbContext
                   .HasMaxLength(500);
             });
 
-            // Configure many-to-many relationship with Industry
-            entity.HasMany(i => i.TargetIndustries)
-                  .WithMany()
-                  .UsingEntity<Dictionary<string, object>>(
-                      "InnovationIndustry",
-                      j => j.HasOne<Industry>()
-                            .WithMany()
-                            .HasForeignKey("IndustryId")
-                            .OnDelete(DeleteBehavior.Cascade),
-                      j => j.HasOne<Innovation>()
-                            .WithMany()
-                            .HasForeignKey("InnovationId")
-                            .OnDelete(DeleteBehavior.Cascade));
+            // Innovation <-> IndustrySubsector many-to-many is configured from the
+            // IndustrySubsector side below (007-industry-taxonomy FR-002), replacing
+            // the former flat InnovationIndustry join table.
         });
 
-        // Configure Industry entity
+        // Configure the 4-level taxonomy hierarchy (007-industry-taxonomy FR-001, FR-002, FR-006, FR-009, FR-010)
         modelBuilder.Entity<Industry>(entity =>
         {
-            entity.HasKey(i => i.Id);  // Renamed from IndustryId (R9.1)
+            entity.HasKey(i => i.Id);
 
-            entity.Property(i => i.Id)  // Renamed from IndustryId (R9.1)
+            entity.Property(i => i.Id)
                   .IsRequired()
                   .HasMaxLength(50);
 
@@ -278,25 +327,131 @@ public class AppDbContext : DbContext
                   .IsRequired()
                   .HasMaxLength(200);
 
-            // Seed industry master list (Phase 0 - flat structure)
-            // Based on legacy SchemaBuilder/GetCommonLookupSql ICB taxonomy
-            // Future: Expand to hierarchical SuperSector → Sector → Subsector structure
-            entity.HasData(
-                // Core industries (Phase 0 minimum requirement)
-                new Industry("HLTH-001") { Name = "Health Care" },
-                new Industry("TECH-001") { Name = "Technology" },
-                new Industry("ENRG-001") { Name = "Oil & Gas" },  // Includes Renewable Energy subsector
-                new Industry("AUTO-001") { Name = "Consumer Goods" },  // Includes Automobiles subsector
+            entity.Property(i => i.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
 
-                // Additional industries (production completeness)
-                new Industry("INDU-001") { Name = "Industrials" },
-                new Industry("FIN-001") { Name = "Financials" },
-                new Industry("TCOM-001") { Name = "Telecommunications" },
-                new Industry("CSVC-001") { Name = "Consumer Services" },
-                new Industry("UTIL-001") { Name = "Utilities" },
-                new Industry("MTRL-001") { Name = "Basic Materials" }
-            );
+            // FR-001: top-level sibling names must be unique
+            entity.HasIndex(i => i.Name)
+                  .IsUnique()
+                  .HasDatabaseName("IX_Industry_Name");
         });
+
+        modelBuilder.Entity<IndustrySuperSector>(entity =>
+        {
+            entity.HasKey(ss => ss.Id);
+
+            entity.Property(ss => ss.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(ss => ss.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(ss => ss.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            entity.HasOne(ss => ss.Industry)
+                  .WithMany(i => i.SuperSectors)
+                  .HasForeignKey(ss => ss.IndustryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // FR-001: sibling Supersector names must be unique within their parent Industry
+            entity.HasIndex(ss => new { ss.IndustryId, ss.Name })
+                  .IsUnique()
+                  .HasDatabaseName("IX_IndustrySuperSector_IndustryId_Name");
+        });
+
+        modelBuilder.Entity<IndustrySector>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(s => s.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(s => s.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            entity.HasOne(s => s.SuperSector)
+                  .WithMany(ss => ss.Sectors)
+                  .HasForeignKey(s => s.SuperSectorId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // FR-001: sibling Sector names must be unique within their parent Supersector
+            entity.HasIndex(s => new { s.SuperSectorId, s.Name })
+                  .IsUnique()
+                  .HasDatabaseName("IX_IndustrySector_SuperSectorId_Name");
+        });
+
+        modelBuilder.Entity<IndustrySubsector>(entity =>
+        {
+            entity.HasKey(sub => sub.Id);
+
+            entity.Property(sub => sub.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(sub => sub.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(sub => sub.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            entity.HasOne(sub => sub.Sector)
+                  .WithMany(s => s.Subsectors)
+                  .HasForeignKey(sub => sub.SectorId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // FR-001: sibling Subsector names must be unique within their parent Sector
+            entity.HasIndex(sub => new { sub.SectorId, sub.Name })
+                  .IsUnique()
+                  .HasDatabaseName("IX_IndustrySubsector_SectorId_Name");
+
+            // FR-002: Innovation <-> IndustrySubsector (replaces the former InnovationIndustry join table)
+            entity.HasMany(sub => sub.TargetingInnovations)
+                  .WithMany(i => i.TargetSubsectors)
+                  .UsingEntity<Dictionary<string, object>>(
+                      "InnovationTargetSubsector",
+                      j => j.HasOne<Innovation>()
+                            .WithMany()
+                            .HasForeignKey("InnovationId")
+                            .OnDelete(DeleteBehavior.Cascade),
+                      j => j.HasOne<IndustrySubsector>()
+                            .WithMany()
+                            .HasForeignKey("IndustrySubsectorId")
+                            .OnDelete(DeleteBehavior.Restrict));
+
+            // FR-006: Actor <-> IndustrySubsector (partner affiliations)
+            entity.HasMany(sub => sub.AffiliatedActors)
+                  .WithMany(a => a.AffiliatedSubsectors)
+                  .UsingEntity<Dictionary<string, object>>(
+                      "ActorIndustrySubsector",
+                      j => j.HasOne<Actor>()
+                            .WithMany()
+                            .HasForeignKey("ActorId")
+                            .OnDelete(DeleteBehavior.Cascade),
+                      j => j.HasOne<IndustrySubsector>()
+                            .WithMany()
+                            .HasForeignKey("IndustrySubsectorId")
+                            .OnDelete(DeleteBehavior.Restrict));
+        });
+
+        // Seed the complete 10/20/41/114 taxonomy graph (FR-010); see IndustryTaxonomySeed.cs (T019)
+        var (seedIndustries, seedSuperSectors, seedSectors, seedSubsectors) = IndustryTaxonomySeed.BuildSeedEntities();
+        modelBuilder.Entity<Industry>().HasData(seedIndustries);
+        modelBuilder.Entity<IndustrySuperSector>().HasData(seedSuperSectors);
+        modelBuilder.Entity<IndustrySector>().HasData(seedSectors);
+        modelBuilder.Entity<IndustrySubsector>().HasData(seedSubsectors);
 
         // Configure FormalResponse TPH hierarchy (Spec 005)
         modelBuilder.Entity<FormalResponse>(entity =>

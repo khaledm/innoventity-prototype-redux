@@ -4,10 +4,11 @@ export interface User {
   actorType: ActorType;
 }
 
+/** Values match the API's ActorType enum names (Domain/Entities/ActorType.cs), which is what it accepts and returns. */
 export enum ActorType {
   IdeaGenerator = 'IdeaGenerator',
   Investor = 'Investor',
-  RDOrganization = 'RDOrganization',
+  RD = 'RD',
   Manufacturing = 'Manufacturing',
   SalesMarketing = 'SalesMarketing'
 }

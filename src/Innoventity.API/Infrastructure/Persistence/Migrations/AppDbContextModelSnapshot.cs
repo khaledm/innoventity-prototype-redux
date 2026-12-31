@@ -22,19 +22,34 @@ namespace Innoventity.API.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("InnovationIndustry", b =>
+            modelBuilder.Entity("ActorIndustrySubsector", b =>
                 {
-                    b.Property<string>("IndustryId")
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("IndustrySubsectorId")
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("ActorId", "IndustrySubsectorId");
+
+                    b.HasIndex("IndustrySubsectorId");
+
+                    b.ToTable("ActorIndustrySubsector");
+                });
+
+            modelBuilder.Entity("InnovationTargetSubsector", b =>
+                {
+                    b.Property<string>("IndustrySubsectorId")
                         .HasColumnType("nvarchar(50)");
 
                     b.Property<Guid>("InnovationId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.HasKey("IndustryId", "InnovationId");
+                    b.HasKey("IndustrySubsectorId", "InnovationId");
 
                     b.HasIndex("InnovationId");
 
-                    b.ToTable("InnovationIndustry");
+                    b.ToTable("InnovationTargetSubsector");
                 });
 
             modelBuilder.Entity("Innoventity.API.Domain.Entities.Actor", b =>
@@ -175,6 +190,11 @@ namespace Innoventity.API.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -182,58 +202,1390 @@ namespace Innoventity.API.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Industry_Name");
+
                     b.ToTable("Industries");
 
                     b.HasData(
                         new
                         {
-                            Id = "HLTH-001",
-                            Name = "Health Care"
-                        },
-                        new
-                        {
-                            Id = "TECH-001",
-                            Name = "Technology"
-                        },
-                        new
-                        {
-                            Id = "ENRG-001",
+                            Id = "IND01",
+                            IsEnabled = true,
                             Name = "Oil & Gas"
                         },
                         new
                         {
-                            Id = "AUTO-001",
-                            Name = "Consumer Goods"
-                        },
-                        new
-                        {
-                            Id = "INDU-001",
+                            Id = "IND02",
+                            IsEnabled = true,
                             Name = "Industrials"
                         },
                         new
                         {
-                            Id = "FIN-001",
+                            Id = "IND03",
+                            IsEnabled = true,
+                            Name = "Health Care"
+                        },
+                        new
+                        {
+                            Id = "IND04",
+                            IsEnabled = true,
+                            Name = "Technology"
+                        },
+                        new
+                        {
+                            Id = "IND05",
+                            IsEnabled = true,
                             Name = "Financials"
                         },
                         new
                         {
-                            Id = "TCOM-001",
+                            Id = "IND06",
+                            IsEnabled = true,
                             Name = "Telecommunications"
                         },
                         new
                         {
-                            Id = "CSVC-001",
+                            Id = "IND07",
+                            IsEnabled = true,
                             Name = "Consumer Services"
                         },
                         new
                         {
-                            Id = "UTIL-001",
+                            Id = "IND08",
+                            IsEnabled = true,
                             Name = "Utilities"
                         },
                         new
                         {
-                            Id = "MTRL-001",
+                            Id = "IND09",
+                            IsEnabled = true,
                             Name = "Basic Materials"
+                        },
+                        new
+                        {
+                            Id = "IND10",
+                            IsEnabled = true,
+                            Name = "Consumer Goods"
+                        });
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySector", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("SuperSectorId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SuperSectorId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_IndustrySector_SuperSectorId_Name");
+
+                    b.ToTable("IndustrySectors");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = "IND01-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Oil & Gas Producers",
+                            SuperSectorId = "IND01-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC02",
+                            IsEnabled = true,
+                            Name = "Equipment, Services & Distribution",
+                            SuperSectorId = "IND01-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC03",
+                            IsEnabled = true,
+                            Name = "Alternative Energy",
+                            SuperSectorId = "IND01-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Construction & Materials",
+                            SuperSectorId = "IND02-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC01",
+                            IsEnabled = true,
+                            Name = "Aerospace & Defense",
+                            SuperSectorId = "IND02-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC02",
+                            IsEnabled = true,
+                            Name = "General Industrials",
+                            SuperSectorId = "IND02-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC03",
+                            IsEnabled = true,
+                            Name = "Electronic & Electrical Equipment",
+                            SuperSectorId = "IND02-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC04",
+                            IsEnabled = true,
+                            Name = "Industrial Engineering",
+                            SuperSectorId = "IND02-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC05",
+                            IsEnabled = true,
+                            Name = "Industrial Transportation",
+                            SuperSectorId = "IND02-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC06",
+                            IsEnabled = true,
+                            Name = "Support Services",
+                            SuperSectorId = "IND02-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Health Care Equipment & Services",
+                            SuperSectorId = "IND03-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC02",
+                            IsEnabled = true,
+                            Name = "Pharmaceuticals & Biotechnology",
+                            SuperSectorId = "IND03-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Software & Computer Services",
+                            SuperSectorId = "IND04-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC02",
+                            IsEnabled = true,
+                            Name = "Technology Hardware & Equipment",
+                            SuperSectorId = "IND04-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Banks",
+                            SuperSectorId = "IND05-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC01",
+                            IsEnabled = true,
+                            Name = "Nonlife Insurance",
+                            SuperSectorId = "IND05-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC02",
+                            IsEnabled = true,
+                            Name = "Life Insurance",
+                            SuperSectorId = "IND05-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC01",
+                            IsEnabled = true,
+                            Name = "Real Estate Investment & Services",
+                            SuperSectorId = "IND05-SS03"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02",
+                            IsEnabled = true,
+                            Name = "Real Estate Investment Trusts",
+                            SuperSectorId = "IND05-SS03"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04-SC01",
+                            IsEnabled = true,
+                            Name = "Financial Services",
+                            SuperSectorId = "IND05-SS04"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS05-SC01",
+                            IsEnabled = true,
+                            Name = "Equity Investment Instruments",
+                            SuperSectorId = "IND05-SS05"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS05-SC02",
+                            IsEnabled = true,
+                            Name = "Nonequity Investment Instruments",
+                            SuperSectorId = "IND05-SS05"
+                        },
+                        new
+                        {
+                            Id = "IND06-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Fixed Line Telecommunications",
+                            SuperSectorId = "IND06-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND06-SS01-SC02",
+                            IsEnabled = true,
+                            Name = "Mobile Telecommunications",
+                            SuperSectorId = "IND06-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Food & Drug Retailers",
+                            SuperSectorId = "IND07-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC02",
+                            IsEnabled = true,
+                            Name = "General Retailers",
+                            SuperSectorId = "IND07-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS02-SC01",
+                            IsEnabled = true,
+                            Name = "Media",
+                            SuperSectorId = "IND07-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01",
+                            IsEnabled = true,
+                            Name = "Travel & Leisure",
+                            SuperSectorId = "IND07-SS03"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Electricity",
+                            SuperSectorId = "IND08-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC02",
+                            IsEnabled = true,
+                            Name = "Gas, Water & Multiutilities",
+                            SuperSectorId = "IND08-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Chemicals",
+                            SuperSectorId = "IND09-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC01",
+                            IsEnabled = true,
+                            Name = "Forestry & Paper",
+                            SuperSectorId = "IND09-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC02",
+                            IsEnabled = true,
+                            Name = "Industrial Metals & Mining",
+                            SuperSectorId = "IND09-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC03",
+                            IsEnabled = true,
+                            Name = "Mining",
+                            SuperSectorId = "IND09-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS01-SC01",
+                            IsEnabled = true,
+                            Name = "Automobiles & Parts",
+                            SuperSectorId = "IND10-SS01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC01",
+                            IsEnabled = true,
+                            Name = "Beverages",
+                            SuperSectorId = "IND10-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC02",
+                            IsEnabled = true,
+                            Name = "Food Producers",
+                            SuperSectorId = "IND10-SS02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC01",
+                            IsEnabled = true,
+                            Name = "Household Goods & Home Construction",
+                            SuperSectorId = "IND10-SS03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC02",
+                            IsEnabled = true,
+                            Name = "Leisure Goods",
+                            SuperSectorId = "IND10-SS03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC03",
+                            IsEnabled = true,
+                            Name = "Personal Goods",
+                            SuperSectorId = "IND10-SS03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC04",
+                            IsEnabled = true,
+                            Name = "Tobacco",
+                            SuperSectorId = "IND10-SS03"
+                        });
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySubsector", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("SectorId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SectorId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_IndustrySubsector_SectorId_Name");
+
+                    b.ToTable("IndustrySubsectors");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = "IND01-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Exploration & Production",
+                            SectorId = "IND01-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Integrated Oil & Gas",
+                            SectorId = "IND01-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Oil Equipment & Services",
+                            SectorId = "IND01-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Pipelines",
+                            SectorId = "IND01-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC03-SB01",
+                            IsEnabled = true,
+                            Name = "Renewable Energy Equipment",
+                            SectorId = "IND01-SS01-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND01-SS01-SC03-SB02",
+                            IsEnabled = true,
+                            Name = "Alternative Fuels",
+                            SectorId = "IND01-SS01-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Building Materials & Fixtures",
+                            SectorId = "IND02-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Heavy Construction",
+                            SectorId = "IND02-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Aerospace",
+                            SectorId = "IND02-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Defense",
+                            SectorId = "IND02-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Containers & Packaging",
+                            SectorId = "IND02-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Diversified Industrials",
+                            SectorId = "IND02-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC03-SB01",
+                            IsEnabled = true,
+                            Name = "Electrical Components & Equipment",
+                            SectorId = "IND02-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC03-SB02",
+                            IsEnabled = true,
+                            Name = "Electronic Equipment",
+                            SectorId = "IND02-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC04-SB01",
+                            IsEnabled = true,
+                            Name = "Commercial Vehicles & Trucks",
+                            SectorId = "IND02-SS02-SC04"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC04-SB02",
+                            IsEnabled = true,
+                            Name = "Industrial Machinery",
+                            SectorId = "IND02-SS02-SC04"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC05-SB01",
+                            IsEnabled = true,
+                            Name = "Delivery Services",
+                            SectorId = "IND02-SS02-SC05"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC05-SB02",
+                            IsEnabled = true,
+                            Name = "Marine Transportation",
+                            SectorId = "IND02-SS02-SC05"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC05-SB03",
+                            IsEnabled = true,
+                            Name = "Railroads",
+                            SectorId = "IND02-SS02-SC05"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC05-SB04",
+                            IsEnabled = true,
+                            Name = "Transportation Services",
+                            SectorId = "IND02-SS02-SC05"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC05-SB05",
+                            IsEnabled = true,
+                            Name = "Trucking",
+                            SectorId = "IND02-SS02-SC05"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC06-SB01",
+                            IsEnabled = true,
+                            Name = "Business Support Services",
+                            SectorId = "IND02-SS02-SC06"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC06-SB02",
+                            IsEnabled = true,
+                            Name = "Business Training & Employment Agencies",
+                            SectorId = "IND02-SS02-SC06"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC06-SB03",
+                            IsEnabled = true,
+                            Name = "Financial Administration",
+                            SectorId = "IND02-SS02-SC06"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC06-SB04",
+                            IsEnabled = true,
+                            Name = "Industrial Suppliers",
+                            SectorId = "IND02-SS02-SC06"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02-SC06-SB05",
+                            IsEnabled = true,
+                            Name = "Waste & Disposal Services",
+                            SectorId = "IND02-SS02-SC06"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Health Care Providers",
+                            SectorId = "IND03-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Medical Equipment",
+                            SectorId = "IND03-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Medical Supplies",
+                            SectorId = "IND03-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Pharmaceuticals",
+                            SectorId = "IND03-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Biotechnology",
+                            SectorId = "IND03-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Computer Services",
+                            SectorId = "IND04-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Internet",
+                            SectorId = "IND04-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Software",
+                            SectorId = "IND04-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Computer Hardware",
+                            SectorId = "IND04-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Electronic Office Equipment",
+                            SectorId = "IND04-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC02-SB03",
+                            IsEnabled = true,
+                            Name = "Semiconductors",
+                            SectorId = "IND04-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01-SC02-SB04",
+                            IsEnabled = true,
+                            Name = "Telecommunications Equipment",
+                            SectorId = "IND04-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Banks",
+                            SectorId = "IND05-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Full Line Insurance",
+                            SectorId = "IND05-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Insurance Brokers",
+                            SectorId = "IND05-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Property & Casualty Insurance",
+                            SectorId = "IND05-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC01-SB04",
+                            IsEnabled = true,
+                            Name = "Reinsurance",
+                            SectorId = "IND05-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Life Insurance",
+                            SectorId = "IND05-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Real Estate Holding & Development",
+                            SectorId = "IND05-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Real Estate Services",
+                            SectorId = "IND05-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Industrial & Office REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Retail REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB03",
+                            IsEnabled = true,
+                            Name = "Residential REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB04",
+                            IsEnabled = true,
+                            Name = "Diversified REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB05",
+                            IsEnabled = true,
+                            Name = "Specialty REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB06",
+                            IsEnabled = true,
+                            Name = "Mortgage REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03-SC02-SB07",
+                            IsEnabled = true,
+                            Name = "Hotel & Lodging REITs",
+                            SectorId = "IND05-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Asset Managers",
+                            SectorId = "IND05-SS04-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Consumer Finance",
+                            SectorId = "IND05-SS04-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Specialty Finance",
+                            SectorId = "IND05-SS04-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04-SC01-SB04",
+                            IsEnabled = true,
+                            Name = "Investment Services",
+                            SectorId = "IND05-SS04-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04-SC01-SB05",
+                            IsEnabled = true,
+                            Name = "Mortgage Finance",
+                            SectorId = "IND05-SS04-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS05-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Equity Investment Instruments",
+                            SectorId = "IND05-SS05-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS05-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Nonequity Investment Instruments",
+                            SectorId = "IND05-SS05-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND06-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Fixed Line Telecommunications",
+                            SectorId = "IND06-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND06-SS01-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Mobile Telecommunications",
+                            SectorId = "IND06-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Drug Retailers",
+                            SectorId = "IND07-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Food Retailers & Wholesalers",
+                            SectorId = "IND07-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Apparel Retailers",
+                            SectorId = "IND07-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Broadline Retailers",
+                            SectorId = "IND07-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC02-SB03",
+                            IsEnabled = true,
+                            Name = "Home Improvement Retailers",
+                            SectorId = "IND07-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC02-SB04",
+                            IsEnabled = true,
+                            Name = "Specialized Consumer Services",
+                            SectorId = "IND07-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01-SC02-SB05",
+                            IsEnabled = true,
+                            Name = "Specialty Retailers",
+                            SectorId = "IND07-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS02-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Broadcasting & Entertainment",
+                            SectorId = "IND07-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS02-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Media Agencies",
+                            SectorId = "IND07-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS02-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Publishing",
+                            SectorId = "IND07-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Airlines",
+                            SectorId = "IND07-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Gambling",
+                            SectorId = "IND07-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Hotels",
+                            SectorId = "IND07-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01-SB04",
+                            IsEnabled = true,
+                            Name = "Recreational Services",
+                            SectorId = "IND07-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01-SB05",
+                            IsEnabled = true,
+                            Name = "Restaurants & Bars",
+                            SectorId = "IND07-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03-SC01-SB06",
+                            IsEnabled = true,
+                            Name = "Travel & Tourism",
+                            SectorId = "IND07-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Conventional Electricity",
+                            SectorId = "IND08-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Alternative Electricity",
+                            SectorId = "IND08-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Gas Distribution",
+                            SectorId = "IND08-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Multiutilities",
+                            SectorId = "IND08-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01-SC02-SB03",
+                            IsEnabled = true,
+                            Name = "Water",
+                            SectorId = "IND08-SS01-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Commodity Chemicals",
+                            SectorId = "IND09-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Specialty Chemicals",
+                            SectorId = "IND09-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Forestry",
+                            SectorId = "IND09-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Paper",
+                            SectorId = "IND09-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Aluminum",
+                            SectorId = "IND09-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Nonferrous Metals",
+                            SectorId = "IND09-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC02-SB03",
+                            IsEnabled = true,
+                            Name = "Iron & Steel",
+                            SectorId = "IND09-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC03-SB01",
+                            IsEnabled = true,
+                            Name = "Coal",
+                            SectorId = "IND09-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC03-SB02",
+                            IsEnabled = true,
+                            Name = "Diamonds & Gemstones",
+                            SectorId = "IND09-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC03-SB03",
+                            IsEnabled = true,
+                            Name = "General Mining",
+                            SectorId = "IND09-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC03-SB04",
+                            IsEnabled = true,
+                            Name = "Gold Mining",
+                            SectorId = "IND09-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02-SC03-SB05",
+                            IsEnabled = true,
+                            Name = "Platinum & Precious Metals",
+                            SectorId = "IND09-SS02-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS01-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Automobiles",
+                            SectorId = "IND10-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS01-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Auto Parts",
+                            SectorId = "IND10-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS01-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Tires",
+                            SectorId = "IND10-SS01-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Brewers",
+                            SectorId = "IND10-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Distillers & Vintners",
+                            SectorId = "IND10-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Soft Drinks",
+                            SectorId = "IND10-SS02-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Farming & Fishing",
+                            SectorId = "IND10-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Food Products",
+                            SectorId = "IND10-SS02-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC01-SB01",
+                            IsEnabled = true,
+                            Name = "Durable Household Products",
+                            SectorId = "IND10-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC01-SB02",
+                            IsEnabled = true,
+                            Name = "Nondurable Household Products",
+                            SectorId = "IND10-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC01-SB03",
+                            IsEnabled = true,
+                            Name = "Furnishings",
+                            SectorId = "IND10-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC01-SB04",
+                            IsEnabled = true,
+                            Name = "Home Construction",
+                            SectorId = "IND10-SS03-SC01"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC02-SB01",
+                            IsEnabled = true,
+                            Name = "Consumer Electronics",
+                            SectorId = "IND10-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC02-SB02",
+                            IsEnabled = true,
+                            Name = "Recreational Products",
+                            SectorId = "IND10-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC02-SB03",
+                            IsEnabled = true,
+                            Name = "Toys",
+                            SectorId = "IND10-SS03-SC02"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC03-SB01",
+                            IsEnabled = true,
+                            Name = "Clothing & Accessories",
+                            SectorId = "IND10-SS03-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC03-SB02",
+                            IsEnabled = true,
+                            Name = "Footwear",
+                            SectorId = "IND10-SS03-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC03-SB03",
+                            IsEnabled = true,
+                            Name = "Personal Products",
+                            SectorId = "IND10-SS03-SC03"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03-SC04-SB01",
+                            IsEnabled = true,
+                            Name = "Tobacco",
+                            SectorId = "IND10-SS03-SC04"
+                        });
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySuperSector", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("IndustryId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IndustryId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_IndustrySuperSector_IndustryId_Name");
+
+                    b.ToTable("IndustrySuperSectors");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = "IND01-SS01",
+                            IndustryId = "IND01",
+                            IsEnabled = true,
+                            Name = "Oil & Gas"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS01",
+                            IndustryId = "IND02",
+                            IsEnabled = true,
+                            Name = "Construction & Materials"
+                        },
+                        new
+                        {
+                            Id = "IND02-SS02",
+                            IndustryId = "IND02",
+                            IsEnabled = true,
+                            Name = "Industrial Goods & Services"
+                        },
+                        new
+                        {
+                            Id = "IND03-SS01",
+                            IndustryId = "IND03",
+                            IsEnabled = true,
+                            Name = "Health Care"
+                        },
+                        new
+                        {
+                            Id = "IND04-SS01",
+                            IndustryId = "IND04",
+                            IsEnabled = true,
+                            Name = "Technology"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS01",
+                            IndustryId = "IND05",
+                            IsEnabled = true,
+                            Name = "Banks"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS02",
+                            IndustryId = "IND05",
+                            IsEnabled = true,
+                            Name = "Insurance"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS03",
+                            IndustryId = "IND05",
+                            IsEnabled = true,
+                            Name = "Real Estate"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS04",
+                            IndustryId = "IND05",
+                            IsEnabled = true,
+                            Name = "Financial Services"
+                        },
+                        new
+                        {
+                            Id = "IND05-SS05",
+                            IndustryId = "IND05",
+                            IsEnabled = true,
+                            Name = "Equity/Non-Equity Investment Instruments"
+                        },
+                        new
+                        {
+                            Id = "IND06-SS01",
+                            IndustryId = "IND06",
+                            IsEnabled = true,
+                            Name = "Telecommunications"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS01",
+                            IndustryId = "IND07",
+                            IsEnabled = true,
+                            Name = "Retail"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS02",
+                            IndustryId = "IND07",
+                            IsEnabled = true,
+                            Name = "Media"
+                        },
+                        new
+                        {
+                            Id = "IND07-SS03",
+                            IndustryId = "IND07",
+                            IsEnabled = true,
+                            Name = "Travel & Leisure"
+                        },
+                        new
+                        {
+                            Id = "IND08-SS01",
+                            IndustryId = "IND08",
+                            IsEnabled = true,
+                            Name = "Utilities"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS01",
+                            IndustryId = "IND09",
+                            IsEnabled = true,
+                            Name = "Chemicals"
+                        },
+                        new
+                        {
+                            Id = "IND09-SS02",
+                            IndustryId = "IND09",
+                            IsEnabled = true,
+                            Name = "Basic Resources"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS01",
+                            IndustryId = "IND10",
+                            IsEnabled = true,
+                            Name = "Automobiles & Parts"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS02",
+                            IndustryId = "IND10",
+                            IsEnabled = true,
+                            Name = "Food & Beverage"
+                        },
+                        new
+                        {
+                            Id = "IND10-SS03",
+                            IndustryId = "IND10",
+                            IsEnabled = true,
+                            Name = "Personal & Household Goods"
                         });
                 });
 
@@ -310,12 +1662,27 @@ namespace Innoventity.API.Infrastructure.Persistence.Migrations
                     b.HasDiscriminator().HasValue("SalesMarketingResponse");
                 });
 
-            modelBuilder.Entity("InnovationIndustry", b =>
+            modelBuilder.Entity("ActorIndustrySubsector", b =>
                 {
-                    b.HasOne("Innoventity.API.Domain.Entities.Industry", null)
+                    b.HasOne("Innoventity.API.Domain.Entities.Actor", null)
                         .WithMany()
-                        .HasForeignKey("IndustryId")
+                        .HasForeignKey("ActorId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Innoventity.API.Domain.Entities.IndustrySubsector", null)
+                        .WithMany()
+                        .HasForeignKey("IndustrySubsectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("InnovationTargetSubsector", b =>
+                {
+                    b.HasOne("Innoventity.API.Domain.Entities.IndustrySubsector", null)
+                        .WithMany()
+                        .HasForeignKey("IndustrySubsectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("Innoventity.API.Domain.Entities.Innovation", null)
@@ -390,6 +1757,39 @@ namespace Innoventity.API.Infrastructure.Persistence.Migrations
                     b.Navigation("Actor");
 
                     b.Navigation("Innovation");
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySector", b =>
+                {
+                    b.HasOne("Innoventity.API.Domain.Entities.IndustrySuperSector", "SuperSector")
+                        .WithMany("Sectors")
+                        .HasForeignKey("SuperSectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("SuperSector");
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySubsector", b =>
+                {
+                    b.HasOne("Innoventity.API.Domain.Entities.IndustrySector", "Sector")
+                        .WithMany("Subsectors")
+                        .HasForeignKey("SectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Sector");
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySuperSector", b =>
+                {
+                    b.HasOne("Innoventity.API.Domain.Entities.Industry", "Industry")
+                        .WithMany("SuperSectors")
+                        .HasForeignKey("IndustryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Industry");
                 });
 
             modelBuilder.Entity("Innoventity.API.Domain.Entities.Innovation", b =>
@@ -712,6 +2112,21 @@ namespace Innoventity.API.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("YearlySales");
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.Industry", b =>
+                {
+                    b.Navigation("SuperSectors");
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySector", b =>
+                {
+                    b.Navigation("Subsectors");
+                });
+
+            modelBuilder.Entity("Innoventity.API.Domain.Entities.IndustrySuperSector", b =>
+                {
+                    b.Navigation("Sectors");
                 });
 
             modelBuilder.Entity("Innoventity.API.Domain.Entities.Innovation", b =>

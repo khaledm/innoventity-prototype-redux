@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Industries;
 using Innoventity.API.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +36,7 @@ public static class UpdateInnovation
 
             // Query innovation from database
             var innovation = await context.Innovations
-                .Include(i => i.TargetIndustries)
+                .Include(i => i.TargetSubsectors)
                 .FirstOrDefaultAsync(i => i.Id == id);
 
             // Return 404 if innovation doesn't exist (T006 Requirement)
@@ -65,13 +66,24 @@ public static class UpdateInnovation
                     detail: "Only draft innovations can be edited. Published innovations cannot be modified.");
             }
 
-            // Partial update logic: Update only provided fields (null = no change)
+            // Partial update logic: Update only provided fields (null = no change, except that null clears a market size)
             if (request.ResearchCategory != null &&
                 !Enum.TryParse<ResearchCategory>(request.ResearchCategory, ignoreCase: true, out _))
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
                     ["researchCategory"] = new[] { "Must be one of: Management, Engineering, NaturalScience" }
+                });
+            }
+
+            // Reject unknown or disabled target Subsector IDs (007-industry-taxonomy FR-009)
+            var (targetSubsectors, subsectorError) =
+                await context.FindSelectableSubsectorsAsync(request.TargetSubsectorIds ?? []);
+            if (subsectorError != null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["targetSubsectorIds"] = new[] { subsectorError }
                 });
             }
 
@@ -103,8 +115,8 @@ public static class UpdateInnovation
                 TargetCustomerBase = request.TargetCustomerBase ?? innovation.Market.TargetCustomerBase,
                 
                 TargetCustomerType = request.TargetCustomerType ?? innovation.Market.TargetCustomerType,
-                RelevantMarketSize = request.RelevantMarketSize ?? innovation.Market.RelevantMarketSize,
-                PotentialMarketSize = request.PotentialMarketSize ?? innovation.Market.PotentialMarketSize
+                RelevantMarketSize = request.HasRelevantMarketSize ? request.RelevantMarketSize : innovation.Market.RelevantMarketSize,
+                PotentialMarketSize = request.HasPotentialMarketSize ? request.PotentialMarketSize : innovation.Market.PotentialMarketSize
              };
 
              innovation.CollaborationRequirement = new CollaborationRequirement()
@@ -112,22 +124,14 @@ public static class UpdateInnovation
                 PartnersNeeded = request.PartnersNeeded != null ? (request.PartnersNeeded.Any() ? string.Join(",", request.PartnersNeeded) : null) : innovation.CollaborationRequirement?.PartnersNeeded
              };
 
-            // Update target industries if provided
-            if (request.TargetIndustryIds != null)
+            // Replace target Subsectors if provided (null = no change, empty list = clear all)
+            if (request.TargetSubsectorIds != null)
             {
-                // Clear existing and add new ones
-                innovation.TargetIndustries.Clear();
+                innovation.TargetSubsectors.Clear();
 
-                if (request.TargetIndustryIds.Any())
+                foreach (var subsector in targetSubsectors)
                 {
-                    var industries = await context.Industries
-                        .Where(i => request.TargetIndustryIds.Contains(i.Id))
-                        .ToListAsync();
-
-                    foreach (var industry in industries)
-                    {
-                        innovation.TargetIndustries.Add(industry);
-                    }
+                    innovation.TargetSubsectors.Add(subsector);
                 }
             }
 
@@ -136,18 +140,13 @@ public static class UpdateInnovation
             await context.SaveChangesAsync();
 
             // Return 200 OK with updated innovation details (Spec §US2 API Contract)
-            return Results.Ok(new
+            return Results.Ok(new UpdateInnovationResponse
             {
-                innovationId = innovation.Id,
-                ideaSummary = new
-                {
-                    title = innovation.IdeaSummary.Title,
-                    productType = innovation.IdeaSummary.ProductType,
-                    researchCategory = innovation.IdeaSummary.ResearchCategory.ToString()
-                },
-                status = innovation.Status.ToString(),
-                modifiedAt = DateTimeOffset.UtcNow, // Use current timestamp for response
-                ownerId = innovation.OwnerId
+                InnovationId = innovation.Id,
+                IdeaSummary = IdeaSummaryResponse.From(innovation.IdeaSummary),
+                Status = innovation.Status.ToString(),
+                ModifiedAt = DateTimeOffset.UtcNow, // Use current timestamp for response
+                OwnerId = innovation.OwnerId
             });
         })
         .RequireAuthorization() // Requires authentication
@@ -243,14 +242,38 @@ public record UpdateInnovationRequest
     public string? TargetCustomerType { get; init; }
 
     /// <summary>
-    /// Relevant market size in USD (optional - null = no change)
+    /// Relevant market size in USD (optional - omitted = no change, null = clear)
     /// </summary>
-    public decimal? RelevantMarketSize { get; init; }
+    public decimal? RelevantMarketSize
+    {
+        get => _relevantMarketSize;
+        init
+        {
+            _relevantMarketSize = value;
+            HasRelevantMarketSize = true;
+        }
+    }
+    private readonly decimal? _relevantMarketSize;
+
+    /// <summary>True if the body named the field, even as null: the setter only runs for fields that are present</summary>
+    internal bool HasRelevantMarketSize { get; private init; }
 
     /// <summary>
-    /// Potential market size in USD (optional - null = no change)
+    /// Potential market size in USD (optional - omitted = no change, null = clear)
     /// </summary>
-    public decimal? PotentialMarketSize { get; init; }
+    public decimal? PotentialMarketSize
+    {
+        get => _potentialMarketSize;
+        init
+        {
+            _potentialMarketSize = value;
+            HasPotentialMarketSize = true;
+        }
+    }
+    private readonly decimal? _potentialMarketSize;
+
+    /// <summary>True if the body named the field, even as null: the setter only runs for fields that are present</summary>
+    internal bool HasPotentialMarketSize { get; private init; }
 
     /// <summary>
     /// Product keywords for discoverability (optional - null = no change)
@@ -263,9 +286,9 @@ public record UpdateInnovationRequest
     public string? AdvantageKeywords { get; init; }
 
     /// <summary>
-    /// Target industry IDs (optional - null = no change, empty list = clear all)
+    /// Target leaf Subsector IDs (optional - null = no change, empty list = clear all) (007-industry-taxonomy FR-002).
     /// </summary>
-    public List<string>? TargetIndustryIds { get; init; }
+    public List<string>? TargetSubsectorIds { get; init; }
 
     /// <summary>
     /// Partners needed: RD, Manufacturing, SalesMarketing, Investor (optional - null = no change)
@@ -284,19 +307,9 @@ public record UpdateInnovationResponse
     public required Guid InnovationId { get; init; }
 
     /// <summary>
-    /// Updated title
+    /// Updated title, product type and research category
     /// </summary>
-    public required string Title { get; init; }
-
-    /// <summary>
-    /// Product type
-    /// </summary>
-    public required string ProductType { get; init; }
-
-    /// <summary>
-    /// Research category
-    /// </summary>
-    public required string ResearchCategory { get; init; }
+    public required IdeaSummaryResponse IdeaSummary { get; init; }
 
     /// <summary>
     /// Innovation status (should be Draft after update)

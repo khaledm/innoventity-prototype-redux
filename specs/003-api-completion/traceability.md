@@ -79,7 +79,7 @@
 | [LoginTests.cs](../../tests/Innoventity.API.Tests/Integration/Features/Authentication/LoginTests.cs) | 3 | Authentication — Login | ✅ PASSING |
 | [RegisterActorTests.cs](../../tests/Innoventity.API.Tests/Integration/Features/Authentication/RegisterActorTests.cs) | 7 | Authentication — Register | ✅ PASSING |
 | [RefreshTokenTests.cs](../../tests/Innoventity.API.Tests/Integration/Features/Authentication/RefreshTokenTests.cs) | 2 | Authentication — Refresh Token | ✅ PASSING |
-| [UnitTest1.cs](../../tests/Innoventity.API.Tests/UnitTest1.cs) | 1 | Placeholder (default test) | ✅ PASSING |
+| `UnitTest1.cs` (since removed) | 1 | Placeholder (default test) | ✅ PASSING |
 
 ### Grand Total
 

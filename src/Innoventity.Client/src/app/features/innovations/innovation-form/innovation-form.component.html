@@ -1,0 +1,109 @@
+<div class="innovation-form-container">
+  <mat-card>
+    <mat-card-header>
+      <mat-card-title>{{ innovationId ? 'Edit Innovation' : 'New Innovation' }}</mat-card-title>
+    </mat-card-header>
+
+    <mat-card-content>
+      @if (loading()) {
+        <mat-spinner diameter="40"></mat-spinner>
+      } @else {
+        @if (error()) {
+          <p class="error-message" role="alert">{{ error() }}</p>
+        }
+
+        @if (!loadFailed()) {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Title</mat-label>
+            <input matInput [(ngModel)]="title" name="title" required>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Product Type</mat-label>
+            <input matInput [(ngModel)]="productType" name="productType" required>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Research Category</mat-label>
+            <mat-select [(ngModel)]="researchCategory" name="researchCategory" required>
+              @for (category of researchCategories; track category) {
+                <mat-option [value]="category">{{ category }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Research Background</mat-label>
+            <textarea matInput [(ngModel)]="researchBackground" name="researchBackground" rows="4" required></textarea>
+          </mat-form-field>
+
+          @if (!innovationId) {
+            <mat-checkbox [(ngModel)]="hasIPR" name="hasIPR">Has intellectual property rights</mat-checkbox>
+            <mat-checkbox [(ngModel)]="hasRightToUse" name="hasRightToUse">Has the right to use this technology</mat-checkbox>
+          }
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Product Description</mat-label>
+            <textarea matInput [(ngModel)]="productDescription" name="productDescription" rows="3"></textarea>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Technology Description</mat-label>
+            <textarea matInput [(ngModel)]="technologyDescription" name="technologyDescription" rows="3"></textarea>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Target Beneficiaries</mat-label>
+            <input matInput [(ngModel)]="targetBeneficiaries" name="targetBeneficiaries">
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Target Market</mat-label>
+            <input matInput [(ngModel)]="targetMarket" name="targetMarket">
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Target Customer Type</mat-label>
+            <mat-select [(ngModel)]="targetCustomerType" name="targetCustomerType">
+              @for (type of customerTypes; track type) {
+                <mat-option [value]="type">{{ type }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Relevant Market Size (USD)</mat-label>
+            <input matInput type="number" [(ngModel)]="relevantMarketSize" name="relevantMarketSize">
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Potential Market Size (USD)</mat-label>
+            <input matInput type="number" [(ngModel)]="potentialMarketSize" name="potentialMarketSize">
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Partners Needed</mat-label>
+            <mat-select [(ngModel)]="partnersNeeded" name="partnersNeeded" multiple>
+              @for (type of partnerTypes; track type.value) {
+                <mat-option [value]="type.value">{{ type.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <h3>Target Industries</h3>
+          <app-industry-subsector-picker
+            [selectedIds]="targetSubsectorIds"
+            (selectionChange)="onSubsectorSelectionChange($event)">
+          </app-industry-subsector-picker>
+        }
+      }
+    </mat-card-content>
+
+    <mat-card-actions>
+      <button mat-raised-button color="primary" [disabled]="saving() || loading() || loadFailed()" (click)="save()">
+        {{ saving() ? 'Saving...' : 'Save' }}
+      </button>
+      <button mat-button [disabled]="saving()" (click)="cancel()">Cancel</button>
+    </mat-card-actions>
+  </mat-card>
+</div>

@@ -67,7 +67,7 @@ on:
           - dev
 
 env:
-  NODE_VERSION: '20.x'
+  NODE_VERSION: '22.x'
   WORKING_DIR: 'src/Innoventity.Client'
 
 concurrency:
@@ -207,9 +207,6 @@ jobs:
           app_location: dist/browser
           skip_app_build: true
           output_location: ''
-          # production_branch tells SWA which branch maps to the production environment.
-          # All other branches (including this one) are routed to preview environments.
-          production_branch: Main
 
   # ─────────────────────────────────────────────────────────────────
   # 3b. Validate Deployment — post-deployment validation for preview
@@ -319,7 +316,6 @@ jobs:
           app_location: dist/browser
           skip_app_build: true
           output_location: ''
-          production_branch: Main
 
   # ─────────────────────────────────────────────────────────────────
   # 4b. Validate Production — post-deployment health check for production

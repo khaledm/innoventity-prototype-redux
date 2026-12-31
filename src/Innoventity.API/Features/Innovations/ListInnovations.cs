@@ -7,7 +7,7 @@ namespace Innoventity.API.Features.Innovations;
 
 /// <summary>
 /// GET /innovations - List published innovations with filtering (Phase 0.6: US4 - Innovation Discovery)
-/// Spec: §US4, §R3.2 (discovery filtering), §R3.3 (research category)
+/// Spec: §US4, §R3.3 (research category); 007-industry-taxonomy FR-005 (taxonomy-node filtering)
 /// </summary>
 public static class ListInnovations
 {
@@ -18,24 +18,44 @@ public static class ListInnovations
     {
         app.MapGet("/innovations", async (
             AppDbContext context,
-            [FromQuery] string? industryId,
+            [FromQuery] string? taxonomyNodeId,
             [FromQuery] string? researchCategory,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20) =>
         {
+            // The contract gives both parameters a minimum of 1 (contracts/industry-taxonomy.openapi.yaml)
+            var pagingErrors = new Dictionary<string, string[]>();
+            if (page < 1)
+            {
+                pagingErrors["page"] = ["page must be 1 or greater."];
+            }
+            if (pageSize < 1)
+            {
+                pagingErrors["pageSize"] = ["pageSize must be 1 or greater."];
+            }
+            if (pagingErrors.Count > 0)
+            {
+                return Results.ValidationProblem(pagingErrors);
+            }
+
             // Start with base query: only Published innovations (not Drafts)
             // Spec §US4 Scenario 2: "returns all published innovations (not drafts)"
             var query = context.Innovations
                 .Include(i => i.Owner)
-                .Include(i => i.TargetIndustries)
+                .Include(i => i.TargetSubsectors)
                 .Where(i => i.Status == InnovationStatus.Published)
                 .AsQueryable();
 
-            // Filter by industry if provided
-            // Spec §US4 Scenario 1: "industryId=ELEC-001, returns 2 Electronics innovations only"
-            if (!string.IsNullOrWhiteSpace(industryId))
+            // Filter by a taxonomy node at any level: a leaf matches exactly, a branch matches every
+            // Subsector beneath it (FR-005). Node IDs are unique across levels, so at most one of
+            // these comparisons can hold; an unknown ID simply matches nothing.
+            if (!string.IsNullOrWhiteSpace(taxonomyNodeId))
             {
-                query = query.Where(i => i.TargetIndustries.Any(ti => ti.Id == industryId));
+                query = query.Where(i => i.TargetSubsectors.Any(s =>
+                    s.Id == taxonomyNodeId ||
+                    s.SectorId == taxonomyNodeId ||
+                    s.Sector!.SuperSectorId == taxonomyNodeId ||
+                    s.Sector!.SuperSector!.IndustryId == taxonomyNodeId));
             }
 
             // Filter by research category if provided
@@ -53,46 +73,46 @@ public static class ListInnovations
 
             // Apply pagination
             // Spec §US4 API Contract: page and pageSize parameters
-            var skip = (page - 1) * pageSize;
-            var innovations = await query
-                .OrderByDescending(i => i.SubmittedAt) // Most recent first
-                .Skip(skip)
-                .Take(pageSize)
-                .ToListAsync();
+            // The offset is a long because a very large page would overflow an int. Past the last
+            // match there is nothing to read, and below it the offset always fits an int again.
+            var offset = (long)(page - 1) * pageSize;
+            List<Innovation> innovations = offset >= totalCount
+                ? []
+                : await query
+                    .OrderByDescending(i => i.SubmittedAt) // Most recent first
+                    .ThenBy(i => i.Id) // Unique tie-breaker: no innovation is repeated or skipped between pages (SC-002)
+                    .Skip((int)offset)
+                    .Take(pageSize)
+                    .ToListAsync();
 
             // Map to response DTOs
-            var items = innovations.Select(i => new
+            var items = innovations.Select(i => new InnovationListItem
             {
-                innovationId = i.Id,
-                ideaSummary = new
+                InnovationId = i.Id,
+                IdeaSummary = IdeaSummaryResponse.From(i.IdeaSummary),
+                Status = i.Status.ToString(),
+                SubmittedAt = i.SubmittedAt,
+                Owner = new OwnerInfo
                 {
-                    title = i.IdeaSummary.Title,
-                    productType = i.IdeaSummary.ProductType,
-                    researchCategory = i.IdeaSummary.ResearchCategory.ToString()
+                    ActorId = i.OwnerId,
+                    FirstName = i.Owner!.FirstName,
+                    LastName = i.Owner!.LastName,
+                    DisplayName = i.Owner!.DisplayName
                 },
-                status = i.Status.ToString(),
-                submittedAt = i.SubmittedAt,
-                owner = new
-                {
-                    actorId = i.OwnerId,
-                    firstName = i.Owner?.FirstName,
-                    lastName = i.Owner?.LastName,
-                    displayName = $"{i.Owner?.FirstName} {i.Owner?.LastName}".Trim()
-                },
-                targetIndustries = i.TargetIndustries.Select(ti => ti.Name).ToList(),
-                partnersNeeded = (i.CollaborationRequirement.PartnersNeeded ?? string.Empty)
+                TargetSubsectors = i.TargetSubsectors.Select(s => s.Name).ToList(),
+                PartnersNeeded = (i.CollaborationRequirement.PartnersNeeded ?? string.Empty)
                     .Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .ToList()
             }).ToList();
 
             // Return paginated results with metadata
             // Spec §US4 API Contract response format
-            return Results.Ok(new
+            return Results.Ok(new ListInnovationsResponse
             {
-                items,
-                totalCount,
-                page,
-                pageSize
+                Items = items,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize
             });
         })
         .RequireAuthorization() // Spec §US4 Scenario 4: "Unauthenticated request returns 401 Unauthorized"
@@ -100,6 +120,7 @@ public static class ListInnovations
         .WithTags("Innovations")
         .WithOpenApi()
         .Produces<ListInnovationsResponse>(StatusCodes.Status200OK)
+        .ProducesValidationProblem()
         .ProducesProblem(StatusCodes.Status401Unauthorized);
     }
 }
@@ -141,19 +162,9 @@ public record InnovationListItem
     public required Guid InnovationId { get; init; }
 
     /// <summary>
-    /// Innovation title
+    /// Title, product type and research category
     /// </summary>
-    public required string Title { get; init; }
-
-    /// <summary>
-    /// Product type
-    /// </summary>
-    public required string ProductType { get; init; }
-
-    /// <summary>
-    /// Research category
-    /// </summary>
-    public required string ResearchCategory { get; init; }
+    public required IdeaSummaryResponse IdeaSummary { get; init; }
 
     /// <summary>
     /// Innovation status (should be "Published" for discovery)
@@ -171,9 +182,9 @@ public record InnovationListItem
     public required OwnerInfo Owner { get; init; }
 
     /// <summary>
-    /// Target industries
+    /// Names of the targeted leaf Subsectors
     /// </summary>
-    public required List<string> TargetIndustries { get; init; }
+    public required List<string> TargetSubsectors { get; init; }
 
     /// <summary>
     /// Partners needed (actor types)

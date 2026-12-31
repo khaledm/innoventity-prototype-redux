@@ -17,8 +17,30 @@ export const routes: Routes = [
     canActivate: [AuthGuard]
   },
   {
+    path: 'innovations/new',
+    loadComponent: () => import('./features/innovations/innovation-form/innovation-form.component').then(m => m.InnovationFormComponent),
+    canActivate: [AuthGuard]
+  },
+  {
+    path: 'innovations/:id/edit',
+    loadComponent: () => import('./features/innovations/innovation-form/innovation-form.component').then(m => m.InnovationFormComponent),
+    canActivate: [AuthGuard]
+  },
+  {
     path: 'innovations/:id',
     loadComponent: () => import('./features/innovations/innovation-detail/innovation-detail.component').then(m => m.InnovationDetailComponent),
+    canActivate: [AuthGuard]
+  },
+
+  {
+    path: 'profile/industry-affiliations',
+    loadComponent: () => import('./features/profile/industry-affiliations/industry-affiliations.component').then(m => m.IndustryAffiliationsComponent),
+    canActivate: [AuthGuard]
+  },
+
+  {
+    path: 'innovations-matching',
+    loadComponent: () => import('./features/innovations/matching-innovations/matching-innovations.component').then(m => m.MatchingInnovationsComponent),
     canActivate: [AuthGuard]
   },
 

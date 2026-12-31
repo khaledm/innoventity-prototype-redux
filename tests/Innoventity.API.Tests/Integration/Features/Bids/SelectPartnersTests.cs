@@ -664,6 +664,38 @@ public class SelectPartnersTests : IDisposable
         Assert.Equal(ResponseStatus.Rejected, cRejectedResponse!.Status);
     }
 
+    // Submitting again after a real selection must not reopen the innovation (platform spec R5.3)
+    [Fact]
+    public async Task SelectPartners_ThenSubmitAgain_DoesNotReopenTheInnovation()
+    {
+        // Arrange - fill in what the fixture leaves out, or submitting fails as incomplete (400) instead
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var innovation = await db.Innovations.SingleAsync(i => i.Id == _target1Id);
+            innovation.Market.RelevantMarketSize = 1_000_000m;
+            innovation.Market.PotentialMarketSize = 5_000_000m;
+            innovation.TargetSubsectors.Add(new IndustrySubsector("TEST-SEL-SUB") { Name = "Test Subsector", SectorId = "TEST-SEL-SC" });
+            await db.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("owner@select.test", "IdeaGenerator");
+        var selection = await _client.PostWithAuthAsync($"/innovations/{_target1Id}/select-partners",
+            MakeRequest(_t1MfgResponseId, _t1SalesResponseId, _t1RdResponseId), token);
+        Assert.Equal(HttpStatusCode.OK, selection.StatusCode);
+
+        // Act
+        var response = await _client.PatchWithAuthAsync(
+            $"/innovations/{_target1Id}/submit", new StringContent(string.Empty), token);
+
+        // Assert - refused, and still missing from the list of open innovations
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var list = await _client.GetWithAuthAsync("/innovations?pageSize=100", token);
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        var body = await list.Content.ReadAsStringAsync();
+        Assert.Contains(_publishedId.ToString(), body); // the list does show open innovations
+        Assert.DoesNotContain(_target1Id.ToString(), body);
+    }
+
     // ==========================================
     // Verification Scenario 5 (FR-004, SelectPartner-3 AC2)
     // ==========================================

@@ -129,6 +129,18 @@ describe('LoginComponent', () => {
     );
   });
 
+  it("should offer every actor type under the API's own name, so R&D actors can sign in", async () => {
+    mockAuthService.login.mockResolvedValue({ success: true });
+    const values = component.actorTypes.map(t => t.value as string);
+    expect(values.sort()).toEqual(['IdeaGenerator', 'Investor', 'Manufacturing', 'RD', 'SalesMarketing']);
+
+    const rd = component.actorTypes.find(t => t.label === 'R&D Organization')!;
+    component.loginForm.patchValue({ email: 'rd@example.com', password: 'password123', actorType: rd.value });
+    await component.onSubmit();
+
+    expect(mockAuthService.login).toHaveBeenCalledWith('rd@example.com', 'password123', 'RD');
+  });
+
   it('should navigate to innovations on successful login', async () => {
     mockAuthService.login.mockResolvedValue({ success: true });
 

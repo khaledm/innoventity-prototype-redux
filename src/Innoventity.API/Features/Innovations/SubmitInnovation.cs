@@ -34,7 +34,7 @@ public static class SubmitInnovation
 
             // Query innovation from database
             var innovation = await context.Innovations
-                .Include(i => i.TargetIndustries)
+                .Include(i => i.TargetSubsectors)
                 .FirstOrDefaultAsync(i => i.Id == id);
 
             // Return 404 if innovation doesn't exist
@@ -55,13 +55,16 @@ public static class SubmitInnovation
                     detail: "Only the innovation owner can submit this innovation for publication.");
             }
 
-            // Status validation: Check not already published (Spec §US3 Scenario 3)
-            if (innovation.Status == InnovationStatus.Published)
+            // Status validation: only a draft can be submitted (Spec §US3 Scenario 3). Resubmitting
+            // after partner selection would reopen the innovation for bids (R5.3).
+            if (innovation.Status != InnovationStatus.Draft)
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     title: "Conflict",
-                    detail: "Innovation is already published. Published innovations cannot be submitted again.");
+                    detail: innovation.Status == InnovationStatus.Published
+                        ? "Innovation is already published. Published innovations cannot be submitted again."
+                        : "Partners have already been selected for this innovation. It cannot be submitted again.");
             }
 
             // Completeness validation (R2.1 - 13 rules)
@@ -139,10 +142,10 @@ public static class SubmitInnovation
                     new List<string> { "Potential market size must be greater than zero" });
             }
 
-            // Rule 12: TargetIndustries count ≥ 1 (root-level association; logically Market, per FR-010/data-model.md)
-            if (innovation.TargetIndustries == null || !innovation.TargetIndustries.Any())
+            // Rule 12: TargetSubsectors count ≥ 1 (root-level association; logically Market, per FR-004/data-model.md)
+            if (innovation.TargetSubsectors == null || !innovation.TargetSubsectors.Any())
             {
-                validationErrors.Add("market.TargetIndustries",
+                validationErrors.Add("market.TargetSubsectors",
                     new List<string> { "At least one target industry is required" });
             }
 

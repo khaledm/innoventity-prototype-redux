@@ -72,23 +72,8 @@ public class Journey1_InnovationSubmissionTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        // Seed industries (required for innovation submission)
-        if (!context.Set<Industry>().Any())
-        {
-            context.Set<Industry>().AddRange(
-                new Industry("HLTH-001") { Name = "Health Care" },
-                new Industry("FINA-001") { Name = "Financials" },
-                new Industry("TECH-001") { Name = "Technology" },
-                new Industry("CONG-001") { Name = "Consumer Goods" },
-                new Industry("INDU-001") { Name = "Industrials" },
-                new Industry("TELE-001") { Name = "Telecommunications" },
-                new Industry("UTIL-001") { Name = "Utilities" },
-                new Industry("CONS-001") { Name = "Consumer Services" },
-                new Industry("OILG-001") { Name = "Oil & Gas" },
-                new Industry("MATL-001") { Name = "Basic Materials" }
-            );
-            context.SaveChanges();
-        }
+        // Creates the real 10/20/41/114 taxonomy seed (HasData), required for innovation submission
+        context.Database.EnsureCreated();
     }
 
     /// <summary>
@@ -237,12 +222,12 @@ public class Journey1_InnovationSubmissionTests : IDisposable
     /// <summary>
     /// Helper: List innovations with filters
     /// </summary>
-    private async Task<HttpResponseMessage> ListInnovations(string token, string? industryId = null, string? researchCategory = null)
+    private async Task<HttpResponseMessage> ListInnovations(string token, string? taxonomyNodeId = null, string? researchCategory = null)
     {
         var queryParams = new List<string>();
-        if (!string.IsNullOrEmpty(industryId))
+        if (!string.IsNullOrEmpty(taxonomyNodeId))
         {
-            queryParams.Add($"industryId={industryId}");
+            queryParams.Add($"taxonomyNodeId={taxonomyNodeId}");
         }
 
         if (!string.IsNullOrEmpty(researchCategory))
@@ -294,7 +279,7 @@ public class Journey1_InnovationSubmissionTests : IDisposable
             advantageKeywords = "accuracy, speed, automation, remote access",
             relevantMarketSize = 15000000000,
             potentialMarketSize = 50000000000,
-            targetIndustryIds = new[] { "HLTH-001" },
+            targetSubsectorIds = new[] { "IND03-SS01-SC01-SB02" } /* Medical Equipment */,
             partnersNeeded = new[] { "RD", "SalesMarketing" }
         };
 
@@ -333,7 +318,7 @@ public class Journey1_InnovationSubmissionTests : IDisposable
         await ActivateAccount(manufacturingActor.Email, manufacturingActor.ActivationToken);
         var manufacturingLogin = await Login(manufacturingActor.Email, "Manufacturing");
 
-        var discoveries = await ListInnovations(manufacturingLogin.AccessToken, industryId: "HLTH-001");
+        var discoveries = await ListInnovations(manufacturingLogin.AccessToken, taxonomyNodeId: "IND03" /* Health Care */);
         Assert.Equal(HttpStatusCode.OK, discoveries.StatusCode);
 
         var discoveriesData = await discoveries.Content.ReadFromJsonAsync<JsonElement>();
@@ -406,7 +391,7 @@ public class Journey1_InnovationSubmissionTests : IDisposable
             advantageKeywords = "advantages",
             relevantMarketSize = 1000000,
             potentialMarketSize = 5000000,
-            targetIndustryIds = new[] { "TECH-001" },
+            targetSubsectorIds = new[] { "IND04-SS01-SC01-SB03" } /* Software */,
             partnersNeeded = new[] { "Manufacturing" }
         };
 
@@ -457,7 +442,7 @@ public class Journey1_InnovationSubmissionTests : IDisposable
             advantageKeywords = "advantages",
             relevantMarketSize = 1000000,
             potentialMarketSize = 5000000,
-            targetIndustryIds = new[] { "TECH-001" },
+            targetSubsectorIds = new[] { "IND04-SS01-SC01-SB03" } /* Software */,
             partnersNeeded = new[] { "RD" }
         };
 
