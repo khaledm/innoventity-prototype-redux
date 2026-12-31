@@ -16,15 +16,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Stryker 5 itself runs on .NET 10; the API and its tests target .NET 8.
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: |
+            ${{ env.DOTNET_VERSION }}
+            10.0.x
 
       - name: Restore
         run: dotnet restore
 
-      - name: Install Stryker
-        run: dotnet tool install --global dotnet-stryker
+      # Version is pinned in src/Innoventity.API/dotnet-tools.json
+      - name: Restore Stryker
+        working-directory: src/Innoventity.API
+        run: dotnet tool restore
 
       - name: Run Stryker
         working-directory: src/Innoventity.API
