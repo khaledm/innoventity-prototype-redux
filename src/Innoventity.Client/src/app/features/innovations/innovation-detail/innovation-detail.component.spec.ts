@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { InnovationDetailComponent } from './innovation-detail.component';
+import { AuthService } from '../../../core/auth/auth.service';
 import { InnovationsService } from '../../../core/services/innovations.service';
 import { InnovationDetail } from '../../../core/models/innovation.model';
 import { Result } from '../../../core/models/result.model';
@@ -12,6 +13,7 @@ describe('InnovationDetailComponent', () => {
   let mockInnovationsService: jest.Mocked<InnovationsService>;
   let mockRouter: jest.Mocked<Router>;
   let mockActivatedRoute: any;
+  const currentUser = jest.fn();
 
   const mockInnovation: InnovationDetail = {
     id: '123e4567-e89b-12d3-a456-426614174000',
@@ -55,13 +57,14 @@ describe('InnovationDetailComponent', () => {
     status: 'Published',
     createdAt: '2024-01-01T00:00:00Z',
     submittedAt: '2024-01-15T00:00:00Z',
-    targetIndustries: [{ industryId: 'TECH-001', name: 'Technology' }]
+    targetSubsectors: [{ subsectorId: 'IND04-SS01-SC01-SB01', name: 'Software' }]
   };
 
   beforeEach(async () => {
     // Mock InnovationsService
     mockInnovationsService = {
       getInnovationById: jest.fn(),
+      submitInnovation: jest.fn(),
       clearError: jest.fn()
     } as any;
 
@@ -85,6 +88,7 @@ describe('InnovationDetailComponent', () => {
         provideNoopAnimations(),
         { provide: InnovationsService, useValue: mockInnovationsService },
         { provide: Router, useValue: mockRouter },
+        { provide: AuthService, useValue: { currentUser } },
         { provide: ActivatedRoute, useValue: mockActivatedRoute }
       ]
     }).compileComponents();
@@ -274,6 +278,7 @@ describe('InnovationDetailComponent', () => {
       // Assert
       expect(content).toContain(mockInnovation.ideaSummary.title);
       expect(content).toContain(mockInnovation.ideaSummary.researchBackground);
+      expect(content).toContain('Software');
       expect(component.innovation()).toEqual(mockInnovation);
     });
 
@@ -354,6 +359,84 @@ describe('InnovationDetailComponent', () => {
       // Assert
       expect(iprSection).toBeNull();
       expect(component.innovation()?.ideaSummary.iprStatus).toBe('None');
+    });
+  });
+
+  describe('draft actions', () => {
+    const draft: InnovationDetail = { ...mockInnovation, status: 'Draft', submittedAt: null };
+
+    async function render(innovation: InnovationDetail, actorId: string | null): Promise<void> {
+      currentUser.mockReturnValue(actorId ? { actorId, fullName: 'x', actorType: 'IdeaGenerator' } : null);
+      mockActivatedRoute.snapshot.paramMap.get.mockReturnValue(innovation.id);
+      mockInnovationsService.getInnovationById.mockResolvedValue({ success: true, data: innovation });
+      fixture = TestBed.createComponent(InnovationDetailComponent);
+      component = fixture.componentInstance;
+      await component.ngOnInit();
+      fixture.detectChanges();
+    }
+
+    const button = (label: string): HTMLButtonElement | undefined =>
+      Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('mat-card-actions button'))
+        .find(b => b.textContent!.includes(label));
+
+    it('should let the owner of a draft edit it', async () => {
+      await render(draft, draft.ownerId);
+
+      button('Edit Draft')!.click();
+
+      expect(mockRouter.navigate).toHaveBeenCalledWith(['/innovations', draft.id, 'edit']);
+    });
+
+    it.each([
+      ['someone else', draft, 'another-actor'],
+      ['an unknown user', draft, null],
+      ['the owner once it is published', mockInnovation, mockInnovation.ownerId]
+    ])('should offer neither action to %s', async (_who, innovation, actorId) => {
+      await render(innovation, actorId);
+
+      expect(button('Edit Draft')).toBeUndefined();
+      expect(button('Submit for Publication')).toBeUndefined();
+    });
+
+    it('should publish the draft and drop the draft actions', async () => {
+      await render(draft, draft.ownerId);
+      mockInnovationsService.submitInnovation.mockResolvedValue({
+        success: true, data: { innovationId: draft.id, status: 'Published', submittedAt: '2026-12-28T00:00:00Z' }
+      });
+
+      await component.submit();
+      fixture.detectChanges();
+
+      expect(mockInnovationsService.submitInnovation).toHaveBeenCalledWith(draft.id);
+      expect(component.innovation()!.status).toBe('Published');
+      expect(button('Submit for Publication')).toBeUndefined();
+    });
+
+    it('should list every reason the API gives for refusing, then clear them on the next attempt', async () => {
+      await render(draft, draft.ownerId);
+      mockInnovationsService.submitInnovation.mockResolvedValueOnce({
+        success: false,
+        error: 'This draft is not ready to submit yet.',
+        validationErrors: ['At least one target industry is required', 'Product description is required']
+      });
+
+      button('Submit for Publication')!.click();
+      expect(component.submitting()).toBe(true);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const alert = fixture.nativeElement.querySelector('[role=alert]');
+      expect(alert.textContent).toContain('This draft is not ready to submit yet.');
+      expect(Array.from<HTMLElement>(alert.querySelectorAll('li')).map(li => li.textContent)).toEqual([
+        'At least one target industry is required', 'Product description is required'
+      ]);
+      expect(component.submitting()).toBe(false);
+
+      mockInnovationsService.submitInnovation.mockResolvedValueOnce({ success: false });
+      await component.submit();
+
+      expect(component.submitError()).toBe('Failed to submit innovation.');
+      expect(component.submitValidationErrors()).toEqual([]);
     });
   });
 

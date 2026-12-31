@@ -1,0 +1,25 @@
+.innovation-form-container {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+mat-card-header,
+h3 {
+  margin-bottom: 1rem;
+}
+
+.full-width {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+.error-message {
+  color: #b00020;
+  margin-bottom: 1rem;
+}
+
+mat-checkbox {
+  display: block;
+  margin-bottom: 0.5rem;
+}

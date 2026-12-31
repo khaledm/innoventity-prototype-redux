@@ -10,6 +10,14 @@
     color: rgba(0, 0, 0, 0.87);
   }
 
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
   .result-count {
     color: rgba(0, 0, 0, 0.6);
     margin-bottom: 1.5rem;

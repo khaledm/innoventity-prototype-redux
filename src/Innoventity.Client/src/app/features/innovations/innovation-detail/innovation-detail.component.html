@@ -57,12 +57,12 @@
             </section>
           }
 
-          @if (innovation()!.targetIndustries.length > 0) {
+          @if (innovation()!.targetSubsectors.length > 0) {
             <section class="target-industries">
               <h3>Target Industries</h3>
               <mat-chip-set>
-                @for (industry of innovation()!.targetIndustries; track industry.industryId) {
-                  <mat-chip>{{ industry.name }}</mat-chip>
+                @for (subsector of innovation()!.targetSubsectors; track subsector.subsectorId) {
+                  <mat-chip>{{ subsector.name }}</mat-chip>
                 }
               </mat-chip-set>
             </section>
@@ -173,9 +173,31 @@
           </section>
 
         </article>
+
+        @if (submitError()) {
+          <div class="submit-error" role="alert">
+            <p>{{ submitError() }}</p>
+            @if (submitValidationErrors().length > 0) {
+              <ul>
+                @for (message of submitValidationErrors(); track message) {
+                  <li>{{ message }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
       </mat-card-content>
 
       <mat-card-actions>
+        @if (isOwnersDraft()) {
+          <button mat-raised-button color="primary" [disabled]="submitting()" (click)="submit()">
+            {{ submitting() ? 'Submitting...' : 'Submit for Publication' }}
+          </button>
+          <button mat-button [disabled]="submitting()" (click)="edit()">
+            <mat-icon>edit</mat-icon>
+            Edit Draft
+          </button>
+        }
         <button mat-button (click)="goBack()">
           <mat-icon>arrow_back</mat-icon>
           Back to Innovations

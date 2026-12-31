@@ -1,0 +1,96 @@
+.picker-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.search-field {
+  width: 100%;
+}
+
+.selected-chips {
+  margin-bottom: 0.5rem;
+}
+
+.search-results,
+.drill-down {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+  padding: 0.5rem;
+}
+
+.result-row,
+.subsector-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  margin-bottom: 0.25rem;
+  border-radius: 8px;
+
+  mat-icon {
+    flex-shrink: 0;
+  }
+}
+
+// Material buttons have a fixed height made for one line. Let these grow, so that long names
+// and paths can wrap on a narrow screen without spilling out.
+.result-row,
+.subsector-row,
+.branch-filter-button {
+  height: auto;
+  min-height: 40px;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  line-height: 1.25rem;
+}
+
+.result-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.result-path {
+  font-size: 0.75rem;
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.subsector-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-left: 1rem;
+}
+
+.no-results {
+  color: rgba(0, 0, 0, 0.6);
+  font-style: italic;
+}
+
+.branch-filter-button {
+  display: block;
+  margin: 0.25rem 0 0.5rem 0;
+  text-align: left;
+}
+
+@media (max-width: 600px) {
+  .subsector-list {
+    padding-left: 0;
+  }
+
+  // Three nested panels leave little width on a phone, so trim their padding and let headings wrap.
+  .drill-down mat-expansion-panel-header {
+    height: auto;
+    min-height: 48px;
+    padding: 0.5rem 0.75rem;
+  }
+
+  // The panel body belongs to Angular Material's own template, so scoped styles cannot reach it.
+  :host ::ng-deep .mat-expansion-panel-body {
+    padding: 0 0.5rem 0.5rem;
+  }
+}

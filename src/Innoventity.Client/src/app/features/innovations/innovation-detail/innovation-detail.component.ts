@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -6,6 +6,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { AuthService } from '../../../core/auth/auth.service';
 import { InnovationsService } from '../../../core/services/innovations.service';
 import { InnovationDetail } from '../../../core/models/innovation.model';
 
@@ -27,11 +28,21 @@ export class InnovationDetailComponent implements OnInit {
   innovation = signal<InnovationDetail | null>(null);
   loading = signal(true);
   error = signal<string | null>(null);
+  submitting = signal(false);
+  submitError = signal<string | null>(null);
+  submitValidationErrors = signal<string[]>([]);
+
+  /** Only the owner can edit or submit, and only while the innovation is still a draft. */
+  isOwnersDraft = computed(() => {
+    const innovation = this.innovation();
+    return innovation?.status === 'Draft' && innovation.ownerId === this.authService.currentUser()?.actorId;
+  });
 
   constructor(
     private route: ActivatedRoute,
     private router: Router,
-    private innovationsService: InnovationsService
+    private innovationsService: InnovationsService,
+    private authService: AuthService
   ) {}
 
   async ngOnInit(): Promise<void> {
@@ -52,6 +63,27 @@ export class InnovationDetailComponent implements OnInit {
     }
 
     this.loading.set(false);
+  }
+
+  edit(): void {
+    this.router.navigate(['/innovations', this.innovation()!.id, 'edit']);
+  }
+
+  async submit(): Promise<void> {
+    this.submitting.set(true);
+    this.submitError.set(null);
+    this.submitValidationErrors.set([]);
+
+    const innovation = this.innovation()!;
+    const result = await this.innovationsService.submitInnovation(innovation.id);
+
+    if (result.success && result.data) {
+      this.innovation.set({ ...innovation, status: result.data.status, submittedAt: result.data.submittedAt });
+    } else {
+      this.submitError.set(result.error ?? 'Failed to submit innovation.');
+      this.submitValidationErrors.set(result.validationErrors ?? []);
+    }
+    this.submitting.set(false);
   }
 
   goBack(): void {
