@@ -81,7 +81,7 @@ interface CreateInnovationRequest {
   targetCustomerType?: string;
   productKeywords?: string;
   advantageKeywords?: string;
-  targetIndustryIds?: string[];
+  targetSubsectorIds?: string[];
   partnersNeeded?: string[];
 }
 
@@ -309,7 +309,7 @@ test.describe('Journey 1: User Registration and Innovation View', () => {
         hasRightToUse: true,
         productDescription: 'Test product description',
         technologyDescription: 'Test technology description',
-        targetIndustryIds: ["HLTH-001"], // Add industry IDs if needed
+        targetSubsectorIds: ['IND03-SS01-SC01-SB02'],
       };
 
       const createResponse = await createInnovation(request, accessToken, innovationData);
