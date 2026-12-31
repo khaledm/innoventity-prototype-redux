@@ -18,12 +18,12 @@ Some features have no screens yet and can only be tested through the API. Sectio
 | --- | --- | --- | --- |
 | Registration and activation | API | Yes | ACC-3 to ACC-6 |
 | Sign-in, session and lockout | Browser and API | Yes | ACC-1, ACC-2, ACC-7 to ACC-9 |
-| Create, edit and publish an innovation | Browser and API | Yes | INN-1 to INN-8 |
+| Create, edit and publish an innovation | Browser and API | Yes | INN-1 to INN-10 |
 | Industry picker and taxonomy | Browser and API | Yes | TAX-1 to TAX-10 |
 | Discovery, filters and paging | Browser and API | Yes | DIS-1 to DIS-6 |
 | Industry affiliations and matching | Browser and API | Yes | AFF-1 to AFF-7 |
 | Bids from all four bidder types | API | Yes | BID-1 to BID-6 |
-| Partner selection | API | Yes | SEL-1 to SEL-4 |
+| Partner selection | API | Yes | SEL-1 to SEL-5 |
 | Finding a Subsector in under 30 seconds | Browser, with people | No | Section 5 |
 | Deployment and database migrations | GitHub Actions | In the workflow | DEP-1 |
 
@@ -170,7 +170,7 @@ Keep terminals 1 and 2 running for AUT-3. Run the suites one after another: runn
 
 | ID | Command | Expect |
 | --- | --- | --- |
-| AUT-1 | `dotnet test -c Release` | All pass (421 on 2026-12-28) |
+| AUT-1 | `dotnet test -c Release` | All pass (434 on 2026-12-30) |
 | AUT-2 | In `src/Innoventity.Client`: `npm test` | All pass (174 on 2026-12-29) |
 | AUT-3 | In `src/Innoventity.Client`: `npx playwright test industry-taxonomy journey-1` | 7 pass |
 | AUT-4 | `dotnet build -c Release --no-incremental` | 0 warnings, 0 errors |
@@ -244,6 +244,9 @@ $null = Invoke-Api PATCH "/innovations/$draft/submit" $null $other              
 $null = Invoke-Api PUT "/innovations/$chip" @{ title = 'Changed' } $owner           # INN-7a
 $null = Invoke-Api PATCH "/innovations/$chip/submit" $null $owner                   # INN-7b
 $null = New-Innovation $rd 'Not allowed' 'IND04-SS01-SC02-SB03'                     # INN-8
+$null = Invoke-Api GET "/innovations/$draft" $null $investor                         # INN-9
+(Invoke-Api GET "/innovations/$chip" $null $owner).owner.email                       # INN-10a
+(Invoke-Api GET "/innovations/$chip" $null $investor).owner | ConvertTo-Json -Compress # INN-10b
 ```
 
 | ID | Checks | Expect |
@@ -251,6 +254,8 @@ $null = New-Innovation $rd 'Not allowed' 'IND04-SS01-SC02-SB03'                 
 | INN-6 | Someone else edits or submits your draft | a and b: 403 |
 | INN-7 | Changing or resubmitting a published innovation | a and b: 409 |
 | INN-8 | A partner creates an innovation | 403 |
+| INN-9 | Someone else opens your draft | 404, so nothing is shown |
+| INN-10 | Who sees the owner's email address | a: 200, and the owner sees their own. b: 200, and the owner's details include `"email":null`, because it is hidden from everyone else |
 
 ### 4.3 Industry picker and taxonomy
 
@@ -399,6 +404,8 @@ $null = Select-Partner $owner ($bidMfg, $bidRd, $bidSales)                      
 (Invoke-Api GET "/innovations/$bidOn/bids" $null $owner).responses | Format-Table responseType, status  # SEL-3b
 $null = Select-Partner $owner ($bidMfg2, $bidRd, $bidSales)                                    # SEL-4a
 $null = Send-Bid (New-Account Manufacturing) $bidOn                                            # SEL-4b
+$null = Invoke-Api PATCH "/innovations/$bidOn/submit" $null $owner                             # SEL-5a
+(Invoke-Api GET "/innovations/$bidOn" $null $owner).status                                     # SEL-5b
 ```
 
 | ID | Checks | Expect |
@@ -407,6 +414,7 @@ $null = Send-Bid (New-Account Manufacturing) $bidOn                             
 | SEL-2 | Invalid selections | a: 403, not the owner. b: 422, two of one type. c: 422, an investor is not a required partner |
 | SEL-3 | A valid selection | a: 200. b: the three chosen bids are `Accepted`; the second manufacturer and the investor are `Rejected` |
 | SEL-4 | The selection is final | a: 403. b: the new account is created, then its bid gets 404 |
+| SEL-5 | Submitting again does not reopen it | a: 409. b: `PartnersSelected` |
 
 ### 4.8 Deployment
 
@@ -496,6 +504,8 @@ Repeat the test with five new people after any change.
 
 ## 6. Known failures and limits
 
+There are no known failures. INN-9, INN-10 and SEL-5 check two older bugs, KF-1 and KF-2, which are now fixed. If one of them fails, the bug has come back: see [KNOWN-BUGS.md](../../docs/KNOWN-BUGS.md).
+
 These limits are not failures of this plan:
 
 - In the browser, a locked account sees "Login failed. Please try again." and an account that is not activated sees "Invalid email or password." The API gives the real reason.
@@ -509,6 +519,7 @@ The feature is ready to release when:
 
 - [x] AUT-1 to AUT-6 pass.
 - [x] Every manual test passes.
+- [x] The regression tests listed in [KNOWN-BUGS.md](../../docs/KNOWN-BUGS.md) have been written and pass.
 - [x] SC-001 meets the pass mark in section 5.1.
 - [ ] DEP-1 passes after the merge.
 
