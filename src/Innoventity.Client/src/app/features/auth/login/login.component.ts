@@ -39,7 +39,7 @@ export class LoginComponent {
   actorTypes = [
     { value: ActorType.IdeaGenerator, label: 'Idea Generator' },
     { value: ActorType.Investor, label: 'Investor' },
-    { value: ActorType.RDOrganization, label: 'R&D Organization' },
+    { value: ActorType.RD, label: 'R&D Organization' },
     { value: ActorType.Manufacturing, label: 'Manufacturing' },
     { value: ActorType.SalesMarketing, label: 'Sales & Marketing' }
   ];
