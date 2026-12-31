@@ -500,6 +500,44 @@ public class SubmitInnovationTests : IDisposable
         Assert.Equal("Innovation is already published. Published innovations cannot be submitted again.", problem.GetProperty("detail").GetString());
     }
 
+    // KF-2: only a draft can be submitted; a partner selection is final (platform spec R5.3)
+    [Theory]
+    [InlineData(InnovationStatus.Published, "Innovation is already published. Published innovations cannot be submitted again.")]
+    [InlineData(InnovationStatus.PartnersSelected, "Partners have already been selected for this innovation. It cannot be submitted again.")]
+    public async Task SubmitInnovation_NoLongerADraft_Returns409AndChangesNothing(InnovationStatus status, string expectedDetail)
+    {
+        // Arrange - the complete innovation, so that only its status can stop the submission
+        var submittedAt = DateTimeOffset.UtcNow.AddMonths(10);
+        DateTimeOffset? selectedOn = status == InnovationStatus.PartnersSelected ? submittedAt.AddDays(30) : null;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var innovation = await context.Innovations.SingleAsync(i => i.Id == _completeInnovationId);
+            innovation.Status = status;
+            innovation.SubmittedAt = submittedAt;
+            innovation.PartnerSelectionCompletedOn = selectedOn;
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        // Act
+        var response = await _client.PatchWithAuthAsync(
+            $"/innovations/{_completeInnovationId}/submit", new StringContent(string.Empty), token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Conflict", problem.GetProperty("title").GetString());
+        Assert.Equal(expectedDetail, problem.GetProperty("detail").GetString());
+
+        using var assertScope = _factory.Services.CreateScope();
+        var stored = await assertScope.ServiceProvider.GetRequiredService<AppDbContext>()
+            .Innovations.SingleAsync(i => i.Id == _completeInnovationId);
+        Assert.Equal(status, stored.Status);
+        Assert.Equal(submittedAt, stored.SubmittedAt);
+        Assert.Equal(selectedOn, stored.PartnerSelectionCompletedOn);
+    }
+
     [Fact]
     public async Task SubmitInnovation_AsNonOwner_Returns403Forbidden()
     {

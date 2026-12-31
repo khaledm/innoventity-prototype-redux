@@ -55,13 +55,16 @@ public static class SubmitInnovation
                     detail: "Only the innovation owner can submit this innovation for publication.");
             }
 
-            // Status validation: Check not already published (Spec §US3 Scenario 3)
-            if (innovation.Status == InnovationStatus.Published)
+            // Status validation: only a draft can be submitted (Spec §US3 Scenario 3). Resubmitting
+            // after partner selection would reopen the innovation for bids (R5.3).
+            if (innovation.Status != InnovationStatus.Draft)
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     title: "Conflict",
-                    detail: "Innovation is already published. Published innovations cannot be submitted again.");
+                    detail: innovation.Status == InnovationStatus.Published
+                        ? "Innovation is already published. Published innovations cannot be submitted again."
+                        : "Partners have already been selected for this innovation. It cannot be submitted again.");
             }
 
             // Completeness validation (R2.1 - 13 rules)
