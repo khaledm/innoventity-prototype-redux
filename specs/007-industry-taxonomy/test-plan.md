@@ -543,6 +543,8 @@ The feature is ready to release when:
 
 ## 8. Results
 
+Marked done by Mahmud Khaled on 2026-12-31, for the manual tests and the SC-001 timed test. No results were recorded, so the tables below are blank.
+
 | Tester | Date | Commit | Browser |
 | --- | --- | --- | --- |
 | | | | |
