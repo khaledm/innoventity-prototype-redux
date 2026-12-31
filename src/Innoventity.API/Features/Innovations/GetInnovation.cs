@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Innoventity.API.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,8 +19,19 @@ public static class GetInnovation
     {
         app.MapGet("/innovations/{id}", async (
             [FromRoute] Guid id,
+            ClaimsPrincipal user,
             AppDbContext context) =>
         {
+            // Extract actor ID from JWT claims
+            var actorIdClaim = user.FindFirst("actorId")?.Value;
+            if (actorIdClaim == null || !Guid.TryParse(actorIdClaim, out var actorId))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status401Unauthorized,
+                    title: "Unauthorized",
+                    detail: "Invalid actor ID in authentication token.");
+            }
+
             // T056: Validation for non-existent innovation ID
             var innovation = await context.Innovations
                 .Include(i => i.Owner)
@@ -27,6 +39,14 @@ public static class GetInnovation
                 .FirstOrDefaultAsync(i => i.Id == id);
 
             if (innovation == null)
+            {
+                return Results.NotFound();
+            }
+
+            // R3.1: a draft is visible only to its owner. 404 rather than 403, so the reply does
+            // not confirm that the draft exists.
+            var isOwner = innovation.OwnerId == actorId;
+            if (innovation.Status == InnovationStatus.Draft && !isOwner)
             {
                 return Results.NotFound();
             }
@@ -43,7 +63,7 @@ public static class GetInnovation
                     firstName = innovation.Owner.FirstName,
                     lastName = innovation.Owner.LastName,
                     displayName = innovation.Owner.DisplayName,
-                    email = innovation.Owner.Email,
+                    email = isOwner ? innovation.Owner.Email : null, // R8.3: not shared with other actors
                     actorType = innovation.Owner.ActorType.ToString()
                 } : null,
                 ideaSummary = new

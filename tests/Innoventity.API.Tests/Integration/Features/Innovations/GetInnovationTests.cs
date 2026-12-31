@@ -183,6 +183,56 @@ public class GetInnovationTests : IDisposable
         return loginResponse.GetProperty("accessToken").GetString() ?? throw new InvalidOperationException("Failed to get access token");
     }
 
+    private async Task SetInnovationStatus(InnovationStatus draft)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var innovation = await context.Innovations.SingleAsync(_ => _.Id == _testInnovationId);
+        innovation.Status = draft;
+        await context.SaveChangesAsync();
+    }
+
+    private async Task<string> SignInAsAnotherActor(ActorType actorType)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<Infrastructure.Authentication.PasswordHasher>();
+        var anotherActor = new Actor(Guid.NewGuid())
+        {
+            FirstName = "Test",
+            LastName = actorType.ToString(),
+            Email = $"test-{actorType.ToString().ToLower()}@innoventity.dev",
+            ActorType = actorType,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ContactAddress = new Address
+            {
+                Address1 = "456 Test St",
+                City = "Test City",
+                PostCode = "TE12 3ST",
+                CountryCode = "UK"
+            },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        await context.Actors.AddAsync(anotherActor);
+        await context.SaveChangesAsync();
+
+        // Login as the new actor
+        var loginRequest = new
+        {
+            email = anotherActor.Email,
+            actorType = actorType.ToString(),
+            password = "Test123!@#"
+        };
+
+        var loginResponse = await _client.PostAsJsonAsync("/auth/login", loginRequest);
+
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        return (await loginResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+    }
+
     [Fact]
     public async Task GetInnovation_WithValidId_ReturnsInnovationData()
     {
@@ -290,6 +340,74 @@ public class GetInnovationTests : IDisposable
 
         // Assert - Phase 0 open-discovery: any authenticated user can view
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(ActorType.IdeaGenerator)]
+    [InlineData(ActorType.Investor)]
+    [InlineData(ActorType.Manufacturing)]
+    [InlineData(ActorType.SalesMarketing)]
+    [InlineData(ActorType.RD)]
+    public async Task GetInnovation_DraftOwnedBySomeoneElse_LooksLikeItDoesNotExist(ActorType actorType)
+    {
+        // set current seeded innovation status to DRAFT
+        // get Token for the User-under-test (different from the owner of the innovation)
+
+        await SetInnovationStatus(InnovationStatus.Draft);
+        var token = await SignInAsAnotherActor(actorType);
+
+        var draft = await _client.GetWithAuthAsync($"/innovations/{_testInnovationId}", token);
+        var missing = await _client.GetWithAuthAsync($"/innovations/{Guid.NewGuid()}", token);
+
+        Assert.Equal(HttpStatusCode.NotFound, draft.StatusCode);
+        Assert.Equal(missing.StatusCode, draft.StatusCode);
+        Assert.Equal(await missing.Content.ReadAsStringAsync(), await draft.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task GetInnovation_OwnDraft_IsReturnedInFull()
+    {
+        await SetInnovationStatus(InnovationStatus.Draft);
+        var token = await GetAccessToken();
+
+        var response = await _client.GetWithAuthAsync($"/innovations/{_testInnovationId}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var innovation = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Draft", innovation.GetProperty("status").GetString());
+        Assert.Equal("Quantum Battery Prototype", innovation.GetProperty("ideaSummary").GetProperty("title").GetString());
+        Assert.Equal("Engineering", innovation.GetProperty("ideaSummary").GetProperty("researchCategory").GetString());
+        Assert.Equal("test-generator@innoventity.dev", innovation.GetProperty("owner").GetProperty("email").GetString());
+    }
+
+    [Theory]
+    [InlineData(InnovationStatus.Published)]
+    [InlineData(InnovationStatus.PartnersSelected)]
+    public async Task GetInnovation_OwnedBySomeoneElse_HidesOnlyTheOwnersEmail(InnovationStatus status)
+    {
+        await SetInnovationStatus(status);
+        var token = await SignInAsAnotherActor(ActorType.Investor);
+
+        var response = await _client.GetWithAuthAsync($"/innovations/{_testInnovationId}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("test-generator@innoventity.dev", body); // not under any other name either
+        var owner = JsonDocument.Parse(body).RootElement.GetProperty("owner");
+        Assert.Equal(JsonValueKind.Null, owner.GetProperty("email").ValueKind);
+        Assert.Equal("Sarah Chen", owner.GetProperty("displayName").GetString());
+    }
+
+    [Fact]
+    public async Task GetInnovation_OwnPublishedInnovation_IncludesOwnEmail()
+    {
+        var token = await GetAccessToken();
+
+        var response = await _client.GetWithAuthAsync($"/innovations/{_testInnovationId}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var innovation = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("test-generator@innoventity.dev", innovation.GetProperty("owner").GetProperty("email").GetString());
     }
 
     public void Dispose()

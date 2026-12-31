@@ -3,7 +3,8 @@ export interface OwnerDetail {
   firstName: string;
   lastName: string;
   displayName: string;
-  email: string;
+  /** Null unless the signed-in actor is the owner. */
+  email: string | null;
   actorType: string;
 }
 

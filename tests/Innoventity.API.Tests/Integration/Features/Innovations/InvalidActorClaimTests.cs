@@ -14,7 +14,7 @@ namespace Innoventity.API.Tests.Integration.Features.Innovations;
 
 /// <summary>
 /// A correctly signed token whose actorId claim is missing or is not a GUID identifies nobody,
-/// so the endpoints that write innovations must refuse it.
+/// so the endpoints that open or change an innovation must refuse it.
 /// </summary>
 public class InvalidActorClaimTests : IClassFixture<WebApplicationFactory<Program>>
 {
@@ -51,6 +51,8 @@ public class InvalidActorClaimTests : IClassFixture<WebApplicationFactory<Progra
     [InlineData("PUT", "/innovations/11111111-1111-1111-1111-111111111111", "not-a-guid")]
     [InlineData("PATCH", "/innovations/11111111-1111-1111-1111-111111111111/submit", null)]
     [InlineData("PATCH", "/innovations/11111111-1111-1111-1111-111111111111/submit", "not-a-guid")]
+    [InlineData("GET", "/innovations/11111111-1111-1111-1111-111111111111", null)]
+    [InlineData("GET", "/innovations/11111111-1111-1111-1111-111111111111", "not-a-guid")]
     public async Task UnusableActorIdClaim_Returns401(string method, string path, string? actorId)
     {
         var request = new HttpRequestMessage(new HttpMethod(method), path)
