@@ -57,4 +57,22 @@ npm run e2e
 dotnet build -c Release --no-restore
 ```
 
-The feature is ready for implementation planning review; implementation still requires approval for the breaking public target-industry association change.
+## Validation record (2026-12-28)
+
+Run against the API on SQL Server LocalDB (a new database built only from migrations) and the Angular dev server.
+
+| Check | Observed |
+|---|---|
+| Industries / Supersectors / Sectors / Subsectors | 10 / 20 / 41 / 114 |
+| Names and parents compared with the canonical JSON in research.md | 114 of 114 leaf paths identical |
+| `Pharmaceuticals` under `Pharmaceuticals & Biotechnology` | Yes |
+| Publish with zero target Subsectors | `400`, key `market.TargetSubsectors` |
+| `taxonomyNodeId` filter at each of the four levels | Descendants returned; sibling leaf excluded; empty branch returns `[]` |
+| Disabled Subsector ID on create, update and affiliations | `400` each |
+| Affiliations and matching as Manufacturing, RD, SalesMarketing | Saved, returned, and matched on the next request |
+| Affiliations and matching as IdeaGenerator, Investor | `403` |
+| Create, edit, filter, affiliate and match in the browser | Pass; both drill-down and name search reach a leaf |
+| Migration up from empty, up from the previous migration, down, up again | Pass |
+
+The disable guard (API step 8) has no endpoint; it is covered by `TaxonomyNodeGuardTests` and `IndustryTests`.
+SC-001's 30-second target needs a person unfamiliar with the hierarchy and was not measured.

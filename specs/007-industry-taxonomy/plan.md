@@ -14,7 +14,7 @@ Replace the flat Industry association with a four-level `Industry -> IndustrySup
 
 **Storage**: SQL Server in deployed environments; EF InMemory for focused integration/unit tests
 
-**Testing**: xUnit integration and unit tests, Angular Jest/Playwright tests, dotnet release build
+**Testing**: xUnit integration and unit tests, Angular Jest/Playwright tests, dotnet release build, and a timed test with people for SC-001 (see SC-001 Measurement)
 
 **Target Platform**: Browser SPA and ASP.NET Core web API
 
@@ -29,7 +29,7 @@ Replace the flat Industry association with a four-level `Industry -> IndustrySup
 ## Constitution Check
 
 | Gate | Status | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | Specification drives implementation | Pass | [spec.md](./spec.md) defines hierarchy, affiliations, filtering, matching, and seed scope |
 | Test-first discipline | Pass (planned) | Red-green tests cover seed integrity, hierarchy ancestry, target-subsector validation, actor restrictions, and descendant filtering |
 | User experience first | Pass | Optional partner affiliations; guided four-level picker |
@@ -51,7 +51,7 @@ Replace the flat Industry association with a four-level `Industry -> IndustrySup
 - The supplied SQL's `Pharmaceuticals` placement is corrected to the `Pharmaceuticals & Biotechnology` Sector.
 - Source-count reconciliation: the canonical seed JSON (research.md) contains 10 Industries, 20 Supersector declarations, 41 Sectors, and 114 Subsectors. FR-010 and the Assumptions section now use these exact counts.
 - The guided Subsector picker (FR-011) offers both hierarchical drill-down and a live client-side name search across the fetched 114-leaf tree; no new backend search endpoint is added.
-- FR-009's "in use" protection is enforced by a `Disable()` guard method on each taxonomy entity (checked for every caller, including tests and any future admin tooling), not solely by EF Core's `DeleteBehavior.Restrict`, which only catches actual row deletion and not a disablement state change.
+- FR-009's "in use" protection is enforced by two guards that every taxonomy entity inherits from `TaxonomyNode`: `Disable()`, and `EnsureDeletable()`, which `AppDbContext` calls on every save that deletes a node. They apply to every caller, including tests and any future admin tooling. Protection does not rely solely on EF Core's `DeleteBehavior.Restrict`, which only catches actual row deletion and not a disablement state change.
 - A disabled Subsector ID submitted to Create/UpdateInnovation or the actor-affiliation endpoint is rejected server-side with a 400, regardless of what the picker UI displays; the picker's exclusion of disabled nodes is a UX convenience, not the sole safeguard.
 - The Angular client has no innovation create/edit form or actor-affiliation UI today (only a read-only innovation detail view and a discovery list exist). This feature adds a minimal innovation-form component, a reusable industry-subsector-picker component (shared across the creation form, discovery filter, and affiliation UI), and a new actor-profile affiliation view — all in scope here rather than deferred to a separate feature.
 - Implementation style: favor concise functional composition where it keeps code clear — immutable data, pure functions, explicit I/O boundaries, C# records/pattern matching/LINQ, TypeScript readonly types/discriminated unions. Not forced over ordinary code: EF Core's mutable tracked navigation collections (e.g., `innovation.TargetSubsectors.Add(...)`) and Minimal API handler bodies stay as idiomatic imperative/EF code at the I/O boundary.
@@ -66,6 +66,7 @@ specs/007-industry-taxonomy/
 |-- research.md
 |-- data-model.md
 |-- quickstart.md
+|-- test-plan.md
 |-- contracts/
 |   `-- industry-taxonomy.openapi.yaml
 `-- tasks.md
@@ -79,21 +80,43 @@ src/
 |   |-- Domain/Entities/
 |   |-- Features/
 |   `-- Infrastructure/Persistence/
-`-- Innoventity.Client/src/app/
-    |-- core/models/
-    |-- core/services/
-    `-- features/innovations/
+`-- Innoventity.Client/
+    |-- e2e/                     # Playwright specs
+    `-- src/app/                 # Jest specs sit beside the code they test
+        |-- core/models/
+        |-- core/services/
+        `-- features/innovations/
 
 tests/
-|-- Innoventity.API.Tests/
-|   |-- Unit/
-|   `-- Integration/
-`-- Innoventity.Client/
-    |-- Jest specs
-    `-- E2E specs
+`-- Innoventity.API.Tests/
+    |-- Unit/
+    `-- Integration/
 ```
 
 **Structure Decision**: Extend the existing full-stack vertical-slice structure. Add taxonomy entities and persistence mappings under the API domain/infrastructure areas, vertical-slice endpoints for taxonomy and actor affiliations, and feature-owned Angular models/components/services under the existing client structure. No new application project or repository abstraction is needed.
+
+## Breaking Change Review (T049)
+
+The `industryId` to `id` rename on `GET /industries` and the rows marked T053 and T063 were added after T049 was ticked. Approved on 2026-12-28.
+
+| Before | After |
+| --- | --- |
+| `POST`/`PUT /innovations` accept `targetIndustryIds` | `targetSubsectorIds`, leaf Subsectors only; unknown or disabled IDs return `400` |
+| `GET /innovations/{id}` returns `targetIndustries: [{ industryId, name }]` | `targetSubsectors: [{ subsectorId, name }]` |
+| `GET /innovations` items return `targetIndustries: string[]` | `targetSubsectors: string[]` |
+| `GET /innovations` does not validate `page` or `pageSize` | A value below 1 returns `400` (T053) |
+| `PUT /innovations/{id}` treats `null` for `relevantMarketSize` or `potentialMarketSize` as no change | `null` clears the value; leaving the field out still means no change (T063) |
+| `GET /innovations?industryId=` | `?taxonomyNodeId=`, any level, including descendants |
+| `GET /industries` returns a flat list of `{ industryId, name }` | Nested four-level tree; every node has `id` and `name`; disabled nodes omitted |
+| Submit validation key `market.TargetIndustries` | `market.TargetSubsectors` |
+
+Old parameter and property names are ignored rather than rejected, so an un-updated caller gets no error.
+
+**Migration `AddIndustryTaxonomyHierarchy`**: drops `InnovationIndustry`, replaces the 10 flat `Industries` rows, and creates the hierarchy and join tables. `Down` restores the old tables and rows. Existing innovation-to-industry links are lost in both directions, so any innovation already in the database has no target Subsector until its owner edits it, and only drafts can be edited.
+
+## SC-001 Measurement
+
+SC-001 measures how quickly people find a Subsector, so automated tests cannot show that it is met. Before release, run the timed test in section 5 of [test-plan.md](./test-plan.md) and record the result in section 8. Until then, report SC-001 as not measured. If it fails, add a task to improve the picker, then repeat the test with five new people.
 
 ## Complexity Tracking
 

@@ -53,7 +53,8 @@ src/
       Authentication/       — Register, Login, Activate, RefreshToken
       Innovations/          — CRUD + submission workflow
       Bids/                 — Bid submission, viewing, updating
-      Industries/           — Reference data
+      Industries/           — 4-level industry taxonomy (reference data)
+      Actors/               — Partner industry affiliations
     Infrastructure/         — EF Core, JWT, Error handling
 tests/
   Innoventity.API.Tests/
@@ -118,7 +119,7 @@ Current status: **26/28 unit tests passing** (41.8% coverage), **1/3 E2E passing
 - Authentication: Register → Activate → Login → Refresh Token (JWT with BCrypt)
 - Innovation CRUD: Create → Edit → Submit/Publish → View → List
 - Bidding: Submit → View → Update
-- Reference Data: Industries list
+- Reference Data: Industry taxonomy (see [Industry Taxonomy](#industry-taxonomy-007-industry-taxonomy))
 - Health Check: `/health` endpoint with database validation
 - 15 RESTful endpoints with full OpenAPI documentation
 
@@ -167,10 +168,10 @@ Current status: **26/28 unit tests passing** (41.8% coverage), **1/3 E2E passing
 | Endpoint | Method | Description | Auth |
 |----------|--------|-------------|------|
 | `/innovations` | POST | Create innovation draft | IdeaGenerator |
-| `/innovations/{id}` | PUT | Update innovation draft | IdeaGenerator (owner) |
+| `/innovations/{id}` | PUT | Update innovation draft; fields left out keep their value, and `null` clears a market size | IdeaGenerator (owner) |
 | `/innovations/{id}/submit` | PATCH | Publish innovation | IdeaGenerator (owner) |
 | `/innovations` | GET | Discover published innovations | All authenticated |
-| `/industries` | GET | Fetch industry reference list | Public |
+| `/industries` | GET | Fetch the nested industry taxonomy | Public |
 | `/innovations/{id}/bids` | POST | Submit partnership bid | Manufacturing, R&D, SalesMarketing, Investor |
 | `/innovations/{id}/bids` | GET | View bids for innovation | IdeaGenerator (owner) |
 | `/bids/{id}` | PUT | Update submitted bid | Bidder (own bid) |
@@ -202,6 +203,50 @@ Validated by: [Journey2_BiddingTests.cs](tests/Innoventity.API.Tests/E2E/Journey
 - [Implementation Plan](specs/003-api-completion/plan.md) — Tech stack, architecture, file structure
 - [Task List](specs/003-api-completion/tasks.md) — 17 tasks with completion status
 - [Traceability Matrix](specs/003-api-completion/traceability.md) — User stories → endpoints → tests
+
+---
+
+## Industry Taxonomy (007-industry-taxonomy)
+
+Industries form a 4-level tree: Industry → Supersector → Sector → Subsector (10 / 20 / 41 / 114 nodes). Innovations target Subsectors, and Manufacturing, R&D and Sales/Marketing partners declare the Subsectors they specialise in.
+
+| Endpoint | Method | Description | Auth |
+|----------|--------|-------------|------|
+| `/industries` | GET | Nested taxonomy tree; disabled nodes are left out | Public |
+| `/innovations?taxonomyNodeId={id}&page={n}&pageSize={n}` | GET | Published innovations at or below a node of any level; `page` and `pageSize` start at 1 | All authenticated |
+| `/innovations/matching` | GET | Published innovations that target one of your affiliations | Manufacturing, R&D, SalesMarketing |
+| `/actors/me/industry-affiliations` | GET | Your affiliations | Manufacturing, R&D, SalesMarketing |
+| `/actors/me/industry-affiliations` | PUT | Replace your affiliations: `{ "subsectorIds": [] }` | Manufacturing, R&D, SalesMarketing |
+
+`GET /industries` returns every level nested:
+
+```json
+[
+  {
+    "id": "IND04",
+    "name": "Technology",
+    "superSectors": [
+      {
+        "id": "IND04-SS01",
+        "name": "Technology",
+        "sectors": [
+          {
+            "id": "IND04-SS01-SC01",
+            "name": "Software & Computer Services",
+            "subsectors": [{ "id": "IND04-SS01-SC01-SB03", "name": "Software" }]
+          }
+        ]
+      }
+    ]
+  }
+]
+```
+
+**Breaking changes** from the earlier flat industry list:
+
+- Create and update take `targetSubsectorIds` instead of `targetIndustryIds`. An unknown ID, a disabled Subsector, or a Subsector in a disabled branch is refused with 400.
+- `GET /innovations` filters with `taxonomyNodeId` instead of `industryId`.
+- Innovation responses carry `targetSubsectors` instead of `targetIndustries`.
 
 ---
 

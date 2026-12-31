@@ -2,7 +2,8 @@
 
 **Branch**: `007-industry-taxonomy` | **Date**: 2026-12-28
 **Mode**: doc-only
-**Total Tasks**: 49 | **Files**: 24 new, 27 modified, 0 deleted
+**Total Tasks**: 59 | **Files**: 34 new, 47 modified, 0 deleted
+**Phase 8 (T050–T059)**: 10 new, 43 modified, 0 deleted
 
 ## Key Decisions
 
@@ -15,6 +16,20 @@
 - The client's `ActorType` enum (`user.model.ts`) uses the value `'RDOrganization'` while the backend's `ActorType.RD` enum serializes as the string `"RD"` — a pre-existing mismatch unrelated to this feature. New Angular eligibility checks compare the raw string `'RD'` (not the enum member) to avoid being silently broken by this mismatch → T039
 - EF migrations in this repository are generated via `dotnet ef migrations add`, never hand-authored (every existing migration file, including ones with empty `Up`/`Down` bodies, was tool-generated against the compiled model). T021/T022 are documented as the exact command to run after T008-T020 are in place, rather than hand-written `MigrationBuilder` code that could diverge from the real compiled model → T021, T022
 
+### Phase 8 decisions
+
+- The client's `ActorType` enum takes the API's own value: `RDOrganization = 'RDOrganization'` becomes `RD = 'RD'`. This replaces the T039 decision above to compare raw `'RD'` strings. It changes sign-in, so `AGENTS.md` requires a human review → T050
+- A 400 from the submit endpoint keeps every message: `Result<T>` gains an optional `validationErrors`, so the owner sees all unmet rules at once instead of the first → T051
+- The API's CORS policy allowed `GET`, `POST`, `PUT` and `DELETE` but not `PATCH`. Submitting works through the dev proxy and would be blocked by the browser wherever the client and API have different origins, so `PATCH` is added with a preflight test → T051
+- One navigation component in `AppComponent` decides which links an actor type sees. Hiding a link is a convenience; the API keeps enforcing the same rules → T052
+- `page` and `pageSize` below 1 become a 400, as the OpenAPI contract states. A caller that sends 0 today will notice → T053
+- The usage of a taxonomy node is passed in, not read from navigations. `Disable()` and `EnsureDeletable()` need a `TaxonomyNodeUsage`, which `AppDbContext.GetTaxonomyNodeUsageAsync` reads from the database. Forgetting an `.Include()` can no longer look like "unreferenced". This replaces the T007-T011 decision above that callers must load the navigation graph → T054, T055
+- Deletion is checked in `AppDbContext.SaveChanges`, so every caller is covered and gets a message saying the node is in use. `DeleteBehavior.Restrict` stays as the last line of defence. `data-model.md` accepts the database rule as enough; this follows FR-009 instead. If you prefer `data-model.md`, amend FR-009 and skip T055 → T055
+- The shared `TaxonomyNode` base class is not an EF entity. Tables, columns and keys stay the same, so Phase 8 needs **no migration** and has nothing to roll back in the database → T054, T055
+- A Subsector inside a disabled branch is refused when it is submitted. Existing references stay as they are → T057
+- The typed response records now match the JSON already on the wire. Only the OpenAPI description changes, not the responses → T059
+- Execution order is T050 to T055, T057, T059, T056, T058. The tests in T056 use the response types from T059, and T058 drives the finished client → T056, T057, T058, T059
+
 ## Implementation Order
 
 ```
@@ -24,6 +39,7 @@ Phase 1 (Setup, already complete) → Phase 2 (Foundational: entities, guard, se
     → Phase 5 (US3: partner affiliations, reuses US1's picker)
       → Phase 6 (US4: matching, depends on US2 + US3)
         → Phase 7 (Polish: seed-graph verification, fixture cleanup, full test/build run)
+          → Phase 8 (Convergence: gaps found by /speckit-converge after Phases 1-7 were built)
 ```
 
 ---
@@ -5822,6 +5838,8054 @@ Before merging, a human reviewer confirms: the `Innovation.TargetIndustries` →
 
 ---
 
+## Phase 8: Convergence
+
+`/speckit-converge` found these gaps after Phases 1-7 were implemented. Every **Before** block shows the code as it stands after T001-T049, or after an earlier Phase 8 task that touched the same file, so apply the tasks in the order given here: T050, T051, T052, T053, T054, T055, T057, T059, T056, T058.
+
+Within a file, blocks are listed bottom to top. Within a task, test files come first where the test can fail before the change.
+
+---
+
+### T050: Let R&D actors sign in from the client
+
+**Requirements**: FR-006, FR-008; `AGENTS.md` (authentication changes need human review)
+
+**Dependencies**: T039
+
+The login page sends `RDOrganization`, which the API does not recognise, so R&D actors cannot sign in or reach the affiliation and matching pages.
+
+**File**: `src/Innoventity.Client/src/app/features/auth/login/login.component.spec.ts` (modify)
+
+**Before** (line 128):
+
+```typescript
+      ActorType.IdeaGenerator
+    );
+  });
+```
+
+**After**:
+
+```typescript
+      ActorType.IdeaGenerator
+    );
+  });
+
+  it("should offer every actor type under the API's own name, so R&D actors can sign in", async () => {
+    mockAuthService.login.mockResolvedValue({ success: true });
+    const values = component.actorTypes.map(t => t.value as string);
+    expect(values.sort()).toEqual(['IdeaGenerator', 'Investor', 'Manufacturing', 'RD', 'SalesMarketing']);
+
+    const rd = component.actorTypes.find(t => t.label === 'R&D Organization')!;
+    component.loginForm.patchValue({ email: 'rd@example.com', password: 'password123', actorType: rd.value });
+    await component.onSubmit();
+
+    expect(mockAuthService.login).toHaveBeenCalledWith('rd@example.com', 'password123', 'RD');
+  });
+```
+
+**File**: `src/Innoventity.Client/src/app/core/models/user.model.ts` (modify)
+
+**Before** (line 7):
+
+```typescript
+export enum ActorType {
+  IdeaGenerator = 'IdeaGenerator',
+  Investor = 'Investor',
+  RDOrganization = 'RDOrganization',
+```
+
+**After**:
+
+```typescript
+/** Values match the API's ActorType enum names (Domain/Entities/ActorType.cs), which is what it accepts and returns. */
+export enum ActorType {
+  IdeaGenerator = 'IdeaGenerator',
+  Investor = 'Investor',
+  RD = 'RD',
+```
+
+**File**: `src/Innoventity.Client/src/app/features/auth/login/login.component.ts` (modify)
+
+**Before** (line 41):
+
+```typescript
+    { value: ActorType.Investor, label: 'Investor' },
+    { value: ActorType.RDOrganization, label: 'R&D Organization' },
+```
+
+**After**:
+
+```typescript
+    { value: ActorType.Investor, label: 'Investor' },
+    { value: ActorType.RD, label: 'R&D Organization' },
+```
+
+**File**: `src/Innoventity.Client/src/app/core/services/actor-affiliations.service.ts` (modify)
+
+**Before** (line 13):
+
+```typescript
+// The API serializes R&D actors as "RD" (Domain/Entities/ActorType.cs) but the client's
+// ActorType enum says 'RDOrganization', so these are compared as the raw API strings.
+const ELIGIBLE_ACTOR_TYPES = ['Manufacturing', 'SalesMarketing', 'RD'];
+```
+
+**After**:
+
+```typescript
+const ELIGIBLE_ACTOR_TYPES = [ActorType.Manufacturing, ActorType.SalesMarketing, ActorType.RD];
+```
+
+**Before** (line 4):
+
+```typescript
+import { Result } from '../models/result.model';
+import { User } from '../models/user.model';
+```
+
+**After**:
+
+```typescript
+import { Result } from '../models/result.model';
+import { ActorType, User } from '../models/user.model';
+```
+
+**File**: `src/Innoventity.Client/src/app/core/services/actor-affiliations.service.spec.ts` (modify)
+
+**Before** (line 59):
+
+```typescript
+  // "RD" is what the API sends for R&D actors.
+  it.each([
+    ['Manufacturing', true], ['SalesMarketing', true], ['RD', true],
+    ['IdeaGenerator', false], ['Investor', false]
+  ])('%s -> %s', (actorType, expected) => {
+    expect(isEligibleForIndustryAffiliation({ actorId: '1', fullName: 'x', actorType } as unknown as User)).toBe(expected);
+```
+
+**After**:
+
+```typescript
+  it.each([
+    [ActorType.Manufacturing, true], [ActorType.SalesMarketing, true], [ActorType.RD, true],
+    [ActorType.IdeaGenerator, false], [ActorType.Investor, false]
+  ])('%s -> %s', (actorType, expected) => {
+    expect(isEligibleForIndustryAffiliation({ actorId: '1', fullName: 'x', actorType })).toBe(expected);
+```
+
+**Before** (line 4):
+
+```typescript
+import { ActorAffiliationsService, isEligibleForIndustryAffiliation } from './actor-affiliations.service';
+import { User } from '../models/user.model';
+```
+
+**After**:
+
+```typescript
+import { ActorAffiliationsService, isEligibleForIndustryAffiliation } from './actor-affiliations.service';
+import { ActorType } from '../models/user.model';
+```
+
+**Verification**: `npm test -- login actor-affiliations` in `src/Innoventity.Client` passes. The new login test fails before the `user.model.ts` change. Searching the client for `RDOrganization` finds nothing. A human reviews the sign-in change before merge.
+
+---
+
+### T051: Make a draft publishable from the client
+
+**Requirements**: US1/AC1, US1/AC3, FR-004
+
+**Dependencies**: T026, T028, T030
+
+The API refuses to publish a draft without partners or target industries, but the form has no partner field and no page calls the submit endpoint. The owner now picks partners in the form and publishes from the detail page. A refusal lists every reason.
+
+**File**: `tests/Innoventity.API.Tests/Integration/Api/CorsTests.cs` (new)
+
+```csharp
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace Innoventity.API.Tests.Integration.Api;
+
+/// <summary>
+/// The deployed SPA and API have different origins, so a method missing from the CORS policy
+/// works in every same-origin test and fails only in production.
+/// </summary>
+public class CorsTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private const string Origin = "http://localhost:4200"; // appsettings.Development.json Cors:AllowedOrigins
+
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public CorsTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory;
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")] // PATCH /innovations/{id}/submit
+    public async Task Preflight_AllowsEveryMethodTheClientUses(string method)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Options, $"/innovations/{Guid.NewGuid()}/submit");
+        request.Headers.Add("Origin", Origin);
+        request.Headers.Add("Access-Control-Request-Method", method);
+        request.Headers.Add("Access-Control-Request-Headers", "authorization");
+
+        var response = await _factory.CreateClient().SendAsync(request);
+
+        Assert.Equal(Origin, Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.Contains(method, string.Join(",", response.Headers.GetValues("Access-Control-Allow-Methods")));
+    }
+}
+```
+
+**File**: `src/Innoventity.API/Program.cs` (modify)
+
+**Before** (line 41):
+
+```csharp
+                  .AllowCredentials()
+                  .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+```
+
+**After**:
+
+```csharp
+                  .AllowCredentials()
+                  .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+```
+
+**File**: `src/Innoventity.Client/src/app/core/models/result.model.ts` (modify)
+
+**Before** (line 4):
+
+```typescript
+  error?: string;
+}
+```
+
+**After**:
+
+```typescript
+  error?: string;
+  /** Every message the API reported, when a request failed validation on several counts. */
+  validationErrors?: string[];
+}
+```
+
+**File**: `src/Innoventity.Client/src/app/core/models/innovation.model.ts` (modify)
+
+**Before** (line 153):
+
+```typescript
+  pageSize: number;
+}
+```
+
+**After**:
+
+```typescript
+  pageSize: number;
+}
+
+/** Partner types an innovation can ask for, under the API's ActorType names. */
+export const PARTNER_TYPES = [
+  { value: 'RD', label: 'R&D' },
+  { value: 'Manufacturing', label: 'Manufacturing' },
+  { value: 'SalesMarketing', label: 'Sales & Marketing' },
+  { value: 'Investor', label: 'Investor' }
+];
+```
+
+**Before** (line 137):
+
+```typescript
+}
+
+export interface InnovationListItem {
+```
+
+**After**:
+
+```typescript
+}
+
+export interface SubmitInnovationResponse {
+  innovationId: string;
+  status: string;
+  submittedAt: string;
+}
+
+export interface InnovationListItem {
+```
+
+**File**: `src/Innoventity.Client/src/app/core/services/innovations.service.spec.ts` (modify)
+
+**Before** (line 314):
+
+```typescript
+  });
+
+  describe('listMatchingInnovations', () => {
+```
+
+**After**:
+
+```typescript
+  });
+
+  describe('submitInnovation', () => {
+    it('should PATCH the submit endpoint and return the published state', async () => {
+      const promise = service.submitInnovation('id-1');
+      const req = httpMock.expectOne('/innovations/id-1/submit');
+      expect(req.request.method).toBe('PATCH');
+      const published = { innovationId: 'id-1', status: 'Published', submittedAt: '2026-12-28T00:00:00Z' };
+      req.flush(published);
+
+      expect(await promise).toEqual({ success: true, data: published });
+    });
+
+    it('should return every validation message on 400', async () => {
+      const promise = service.submitInnovation('id-1');
+      httpMock.expectOne('/innovations/id-1/submit').flush(
+        {
+          errors: {
+            'market.TargetSubsectors': ['At least one target industry is required'],
+            'product.ProductDescription': ['Product description is required']
+          }
+        },
+        { status: 400, statusText: 'Bad Request' });
+
+      expect(await promise).toEqual({
+        success: false,
+        error: 'This draft is not ready to submit yet.',
+        validationErrors: ['At least one target industry is required', 'Product description is required']
+      });
+    });
+
+    it('should cope with a 400 that carries no details', async () => {
+      const promise = service.submitInnovation('id-1');
+      httpMock.expectOne('/innovations/id-1/submit').flush(null, { status: 400, statusText: 'Bad Request' });
+
+      expect((await promise).validationErrors).toEqual([]);
+    });
+
+    it.each([
+      [401, 'Please log in to submit this innovation.'],
+      [403, 'Only the innovation owner can submit this innovation.'],
+      [409, 'This innovation is already published.'],
+      [500, 'Failed to submit innovation.']
+    ])('should map status %i to a readable message', async (status, message) => {
+      const promise = service.submitInnovation('id-1');
+      httpMock.expectOne('/innovations/id-1/submit').flush({}, { status, statusText: 'Error' });
+
+      expect(await promise).toEqual({ success: false, error: message });
+    });
+  });
+
+  describe('listMatchingInnovations', () => {
+```
+
+**File**: `src/Innoventity.Client/src/app/core/services/innovations.service.ts` (modify)
+
+**Before** (line 67):
+
+```typescript
+          errorMessage = 'Only draft innovations can be edited.';
+        }
+```
+
+**After**:
+
+```typescript
+          errorMessage = 'Only draft innovations can be edited.';
+        }
+      }
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /** Publishes a draft. An incomplete draft fails with one validationErrors message per unmet rule. */
+  async submitInnovation(id: string): Promise<Result<SubmitInnovationResponse>> {
+    try {
+      const response = await firstValueFrom(
+        this.http.patch<SubmitInnovationResponse>(`${environment.apiBaseUrl}/innovations/${id}/submit`, null)
+      );
+      return { success: true, data: response };
+    } catch (error) {
+      let errorMessage = 'Failed to submit innovation.';
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 400) {
+          const errors = (error.error?.errors ?? {}) as Record<string, string[]>;
+          return {
+            success: false,
+            error: 'This draft is not ready to submit yet.',
+            validationErrors: Object.values(errors).flat()
+          };
+        } else if (error.status === 401) {
+          errorMessage = 'Please log in to submit this innovation.';
+        } else if (error.status === 403) {
+          errorMessage = 'Only the innovation owner can submit this innovation.';
+        } else if (error.status === 409) {
+          errorMessage = 'This innovation is already published.';
+        }
+```
+
+**Before** (line 7):
+
+```typescript
+  MatchingInnovation,
+  CreateInnovationRequest,
+```
+
+**After**:
+
+```typescript
+  MatchingInnovation,
+  SubmitInnovationResponse,
+  CreateInnovationRequest,
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-form/innovation-form.component.spec.ts` (modify)
+
+**Before** (line 99):
+
+```typescript
+      expect.objectContaining({ title: 'Draft', targetCustomerType: 'B2C', targetSubsectorIds: ['S2'] }));
+    expect(router.navigate).toHaveBeenCalledWith(['/innovations', 'id-1']);
+```
+
+**After**:
+
+```typescript
+      expect.objectContaining({
+        title: 'Draft', targetCustomerType: 'B2C', targetSubsectorIds: ['S2'], partnersNeeded: ['RD', 'Investor']
+      }));
+    expect(router.navigate).toHaveBeenCalledWith(['/innovations', 'id-1']);
+  });
+
+  it('should start with no partners selected when the draft names none', async () => {
+    service.getInnovationById.mockResolvedValue(
+      { success: true, data: { ...draft, collaborationRequirement: { partnersNeeded: null } } });
+    await render('id-1');
+
+    expect(component.partnersNeeded).toEqual([]);
+```
+
+**Before** (line 92):
+
+```typescript
+    await render('id-1');
+    expect(picker().componentInstance.selectedIds).toEqual(['S1']);
+```
+
+**After**:
+
+```typescript
+    await render('id-1');
+    expect(picker().componentInstance.selectedIds).toEqual(['S1']);
+    expect(component.partnersNeeded).toEqual(['RD', 'Investor']);
+```
+
+**Before** (line 72):
+
+```typescript
+    expect(service.createInnovation).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'New', targetSubsectorIds: ['S1', 'S2'], relevantMarketSize: undefined }));
+```
+
+**After**:
+
+```typescript
+    expect(service.createInnovation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'New', targetSubsectorIds: ['S1', 'S2'], partnersNeeded: ['Manufacturing'], relevantMarketSize: undefined
+      }));
+```
+
+**Before** (line 66):
+
+```typescript
+    component.title = 'New';
+    picker().componentInstance.selectionChange.emit(['S1', 'S2']);
+```
+
+**After**:
+
+```typescript
+    component.title = 'New';
+    component.partnersNeeded = ['Manufacturing'];
+    picker().componentInstance.selectionChange.emit(['S1', 'S2']);
+```
+
+**Before** (line 29):
+
+```typescript
+    market: { targetMarket: 'TM', targetCustomerType: 'B2C', relevantMarketSize: 1, potentialMarketSize: null },
+    targetSubsectors: [{ subsectorId: 'S1', name: 'Software' }]
+```
+
+**After**:
+
+```typescript
+    market: { targetMarket: 'TM', targetCustomerType: 'B2C', relevantMarketSize: 1, potentialMarketSize: null },
+    collaborationRequirement: { partnersNeeded: 'RD,Investor' },
+    targetSubsectors: [{ subsectorId: 'S1', name: 'Software' }]
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-form/innovation-form.component.ts` (modify)
+
+**Before** (line 145):
+
+```typescript
+      potentialMarketSize: this.potentialMarketSize ?? undefined,
+      targetSubsectorIds: this.targetSubsectorIds
+```
+
+**After**:
+
+```typescript
+      potentialMarketSize: this.potentialMarketSize ?? undefined,
+      targetSubsectorIds: this.targetSubsectorIds,
+      partnersNeeded: this.partnersNeeded
+```
+
+**Before** (line 119):
+
+```typescript
+        potentialMarketSize: this.potentialMarketSize ?? undefined,
+        targetSubsectorIds: this.targetSubsectorIds
+```
+
+**After**:
+
+```typescript
+        potentialMarketSize: this.potentialMarketSize ?? undefined,
+        targetSubsectorIds: this.targetSubsectorIds,
+        partnersNeeded: this.partnersNeeded
+```
+
+**Before** (line 91):
+
+```typescript
+      this.targetSubsectorIds = innovation.targetSubsectors.map(s => s.subsectorId);
+    } else {
+```
+
+**After**:
+
+```typescript
+      this.targetSubsectorIds = innovation.targetSubsectors.map(s => s.subsectorId);
+      this.partnersNeeded = innovation.collaborationRequirement.partnersNeeded?.split(',') ?? [];
+    } else {
+```
+
+**Before** (line 60):
+
+```typescript
+
+  readonly researchCategories = ['Management', 'Engineering', 'NaturalScience'];
+  readonly customerTypes = ['B2B', 'B2C', 'B2G'];
+```
+
+**After**:
+
+```typescript
+  partnersNeeded: string[] = [];
+
+  readonly researchCategories = ['Management', 'Engineering', 'NaturalScience'];
+  readonly customerTypes = ['B2B', 'B2C', 'B2G'];
+  readonly partnerTypes = PARTNER_TYPES;
+```
+
+**Before** (line 12):
+
+```typescript
+import { IndustrySubsectorPickerComponent } from '../industry-subsector-picker/industry-subsector-picker.component';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**After**:
+
+```typescript
+import { IndustrySubsectorPickerComponent } from '../industry-subsector-picker/industry-subsector-picker.component';
+import { PARTNER_TYPES } from '../../../core/models/innovation.model';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-form/innovation-form.component.html` (modify)
+
+**Before** (line 82):
+
+```html
+          </mat-form-field>
+
+          <h3>Target Industries</h3>
+```
+
+**After**:
+
+```html
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Partners Needed</mat-label>
+            <mat-select [(ngModel)]="partnersNeeded" name="partnersNeeded" multiple>
+              @for (type of partnerTypes; track type.value) {
+                <mat-option [value]="type.value">{{ type.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <h3>Target Industries</h3>
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.spec.ts` (modify)
+
+**Before** (line 359):
+
+```typescript
+  });
+
+  describe('goBack', () => {
+```
+
+**After**:
+
+```typescript
+  });
+
+  describe('draft actions', () => {
+    const draft: InnovationDetail = { ...mockInnovation, status: 'Draft', submittedAt: null };
+
+    async function render(innovation: InnovationDetail, actorId: string | null): Promise<void> {
+      currentUser.mockReturnValue(actorId ? { actorId, fullName: 'x', actorType: 'IdeaGenerator' } : null);
+      mockActivatedRoute.snapshot.paramMap.get.mockReturnValue(innovation.id);
+      mockInnovationsService.getInnovationById.mockResolvedValue({ success: true, data: innovation });
+      fixture = TestBed.createComponent(InnovationDetailComponent);
+      component = fixture.componentInstance;
+      await component.ngOnInit();
+      fixture.detectChanges();
+    }
+
+    const button = (label: string): HTMLButtonElement | undefined =>
+      Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('mat-card-actions button'))
+        .find(b => b.textContent!.includes(label));
+
+    it.each([
+      ['someone else', draft, 'another-actor'],
+      ['an unknown user', draft, null],
+      ['the owner once it is published', mockInnovation, mockInnovation.ownerId]
+    ])('should not offer publication to %s', async (_who, innovation, actorId) => {
+      await render(innovation, actorId);
+
+      expect(button('Submit for Publication')).toBeUndefined();
+    });
+
+    it('should publish the draft and drop the draft actions', async () => {
+      await render(draft, draft.ownerId);
+      mockInnovationsService.submitInnovation.mockResolvedValue({
+        success: true, data: { innovationId: draft.id, status: 'Published', submittedAt: '2026-12-28T00:00:00Z' }
+      });
+
+      await component.submit();
+      fixture.detectChanges();
+
+      expect(mockInnovationsService.submitInnovation).toHaveBeenCalledWith(draft.id);
+      expect(component.innovation()!.status).toBe('Published');
+      expect(button('Submit for Publication')).toBeUndefined();
+    });
+
+    it('should list every reason the API gives for refusing, then clear them on the next attempt', async () => {
+      await render(draft, draft.ownerId);
+      mockInnovationsService.submitInnovation.mockResolvedValueOnce({
+        success: false,
+        error: 'This draft is not ready to submit yet.',
+        validationErrors: ['At least one target industry is required', 'Product description is required']
+      });
+
+      button('Submit for Publication')!.click();
+      expect(component.submitting()).toBe(true);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const alert = fixture.nativeElement.querySelector('[role=alert]');
+      expect(alert.textContent).toContain('This draft is not ready to submit yet.');
+      expect(Array.from<HTMLElement>(alert.querySelectorAll('li')).map(li => li.textContent)).toEqual([
+        'At least one target industry is required', 'Product description is required'
+      ]);
+      expect(component.submitting()).toBe(false);
+
+      mockInnovationsService.submitInnovation.mockResolvedValueOnce({ success: false });
+      await component.submit();
+
+      expect(component.submitError()).toBe('Failed to submit innovation.');
+      expect(component.submitValidationErrors()).toEqual([]);
+    });
+  });
+
+  describe('goBack', () => {
+```
+
+**Before** (line 87):
+
+```typescript
+        { provide: Router, useValue: mockRouter },
+        { provide: ActivatedRoute, useValue: mockActivatedRoute }
+```
+
+**After**:
+
+```typescript
+        { provide: Router, useValue: mockRouter },
+        { provide: AuthService, useValue: { currentUser } },
+        { provide: ActivatedRoute, useValue: mockActivatedRoute }
+```
+
+**Before** (line 64):
+
+```typescript
+      getInnovationById: jest.fn(),
+      clearError: jest.fn()
+```
+
+**After**:
+
+```typescript
+      getInnovationById: jest.fn(),
+      submitInnovation: jest.fn(),
+      clearError: jest.fn()
+```
+
+**Before** (line 13):
+
+```typescript
+  let mockRouter: jest.Mocked<Router>;
+  let mockActivatedRoute: any;
+```
+
+**After**:
+
+```typescript
+  let mockRouter: jest.Mocked<Router>;
+  let mockActivatedRoute: any;
+  const currentUser = jest.fn();
+```
+
+**Before** (line 4):
+
+```typescript
+import { InnovationDetailComponent } from './innovation-detail.component';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**After**:
+
+```typescript
+import { InnovationDetailComponent } from './innovation-detail.component';
+import { AuthService } from '../../../core/auth/auth.service';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.ts` (modify)
+
+**Before** (line 55):
+
+```typescript
+  }
+
+  goBack(): void {
+```
+
+**After**:
+
+```typescript
+  }
+
+  async submit(): Promise<void> {
+    this.submitting.set(true);
+    this.submitError.set(null);
+    this.submitValidationErrors.set([]);
+
+    const innovation = this.innovation()!;
+    const result = await this.innovationsService.submitInnovation(innovation.id);
+
+    if (result.success && result.data) {
+      this.innovation.set({ ...innovation, status: result.data.status, submittedAt: result.data.submittedAt });
+    } else {
+      this.submitError.set(result.error ?? 'Failed to submit innovation.');
+      this.submitValidationErrors.set(result.validationErrors ?? []);
+    }
+    this.submitting.set(false);
+  }
+
+  goBack(): void {
+```
+
+**Before** (line 30):
+
+```typescript
+
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private innovationsService: InnovationsService
+```
+
+**After**:
+
+```typescript
+  submitting = signal(false);
+  submitError = signal<string | null>(null);
+  submitValidationErrors = signal<string[]>([]);
+
+  /** Only the owner can submit, and only while the innovation is still a draft. */
+  isOwnersDraft = computed(() => {
+    const innovation = this.innovation();
+    return innovation?.status === 'Draft' && innovation.ownerId === this.authService.currentUser()?.actorId;
+  });
+
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private innovationsService: InnovationsService,
+    private authService: AuthService
+```
+
+**Before** (line 8):
+
+```typescript
+import { MatIconModule } from '@angular/material/icon';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**After**:
+
+```typescript
+import { MatIconModule } from '@angular/material/icon';
+import { AuthService } from '../../../core/auth/auth.service';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**Before** (line 1):
+
+```typescript
+import { Component, OnInit, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+```
+
+**After**:
+
+```typescript
+import { Component, OnInit, computed, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.html` (modify)
+
+**Before** (line 176):
+
+```html
+      </mat-card-content>
+
+      <mat-card-actions>
+```
+
+**After**:
+
+```html
+
+        @if (submitError()) {
+          <div class="submit-error" role="alert">
+            <p>{{ submitError() }}</p>
+            @if (submitValidationErrors().length > 0) {
+              <ul>
+                @for (message of submitValidationErrors(); track message) {
+                  <li>{{ message }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+      </mat-card-content>
+
+      <mat-card-actions>
+        @if (isOwnersDraft()) {
+          <button mat-raised-button color="primary" [disabled]="submitting()" (click)="submit()">
+            {{ submitting() ? 'Submitting...' : 'Submit for Publication' }}
+          </button>
+        }
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.scss` (modify)
+
+**Before** (line 233):
+
+```scss
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**After**:
+
+```scss
+          }
+        }
+      }
+    }
+  }
+}
+
+.submit-error {
+  margin-top: 1rem;
+  color: #b00020;
+
+  ul {
+    margin-top: 0.5rem;
+    padding-left: 1.25rem;
+  }
+}
+```
+
+**Verification**: `dotnet test --filter CorsTests` passes; its `PATCH` case fails before the `Program.cs` change. `npm test -- innovations.service innovation-detail innovation-form` passes. In the browser, publishing a draft with no target shows "At least one target industry is required".
+
+---
+
+### T052: Add in-app navigation to the new pages
+
+**Requirements**: US1, US3, US4, FR-007, Constitution 1
+
+**Dependencies**: T050, T051
+
+The new pages open only by typing their URL. A main navigation now links to them, and the detail page gets an "Edit Draft" button for the owner.
+
+**File**: `src/Innoventity.Client/src/app/core/navigation/main-nav/main-nav.component.spec.ts` (new)
+
+```typescript
+import { signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { MainNavComponent } from './main-nav.component';
+import { AuthService } from '../../auth/auth.service';
+import { ActorType, User } from '../../models/user.model';
+
+describe('MainNavComponent', () => {
+  let fixture: ComponentFixture<MainNavComponent>;
+  const isAuthenticated = signal(false);
+  const currentUser = signal<User | null>(null);
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [MainNavComponent],
+      providers: [provideRouter([]), { provide: AuthService, useValue: { isAuthenticated, currentUser } }]
+    }).compileComponents();
+    fixture = TestBed.createComponent(MainNavComponent);
+  });
+
+  function renderedPaths(authenticated: boolean, actorType?: ActorType): (string | null)[] {
+    isAuthenticated.set(authenticated);
+    currentUser.set(actorType ? { actorId: '1', fullName: 'Test', actorType } : null);
+    fixture.detectChanges();
+    const anchors: HTMLAnchorElement[] = Array.from(fixture.nativeElement.querySelectorAll('nav a'));
+    return anchors.map(a => a.getAttribute('href'));
+  }
+
+  const partnerPaths = ['/innovations', '/innovations-matching', '/profile/industry-affiliations'];
+
+  it.each([
+    [ActorType.IdeaGenerator, ['/innovations', '/innovations/new']],
+    [ActorType.Manufacturing, partnerPaths],
+    [ActorType.SalesMarketing, partnerPaths],
+    [ActorType.RD, partnerPaths],
+    [ActorType.Investor, ['/innovations']]
+  ])('should offer %s only the pages that type can use', (actorType, paths) => {
+    expect(renderedPaths(true, actorType)).toEqual(paths);
+  });
+
+  it('should render nothing before sign-in', () => {
+    renderedPaths(false);
+    expect(fixture.nativeElement.querySelector('nav')).toBeNull();
+  });
+
+  it('should cope with a token whose user was never stored', () => {
+    expect(renderedPaths(true)).toEqual(['/innovations']);
+  });
+
+  it('should follow sign-in and sign-out without a reload', () => {
+    expect(renderedPaths(true, ActorType.RD)).toEqual(partnerPaths);
+    expect(renderedPaths(false)).toEqual([]);
+  });
+});
+```
+
+**File**: `src/Innoventity.Client/src/app/core/navigation/main-nav/main-nav.component.ts` (new)
+
+```typescript
+import { Component, computed } from '@angular/core';
+import { RouterLink, RouterLinkActive } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
+import { ActorType } from '../../models/user.model';
+import { isEligibleForIndustryAffiliation } from '../../services/actor-affiliations.service';
+
+interface NavLink {
+  path: string;
+  label: string;
+}
+
+/**
+ * Site-wide navigation. Offers only the pages the signed-in actor's type can use
+ * (007-industry-taxonomy US1, US3, US4, FR-007); the API enforces the same rules.
+ */
+@Component({
+  selector: 'app-main-nav',
+  standalone: true,
+  imports: [RouterLink, RouterLinkActive],
+  templateUrl: './main-nav.component.html',
+  styleUrl: './main-nav.component.scss'
+})
+export class MainNavComponent {
+  links = computed<NavLink[]>(() => {
+    if (!this.authService.isAuthenticated()) {
+      return [];
+    }
+
+    const user = this.authService.currentUser();
+    const links: NavLink[] = [{ path: '/innovations', label: 'Innovations' }];
+    if (user?.actorType === ActorType.IdeaGenerator) {
+      links.push({ path: '/innovations/new', label: 'New Innovation' });
+    }
+    if (isEligibleForIndustryAffiliation(user)) {
+      links.push(
+        { path: '/innovations-matching', label: 'Matching Innovations' },
+        { path: '/profile/industry-affiliations', label: 'Industry Affiliations' }
+      );
+    }
+    return links;
+  });
+
+  constructor(private authService: AuthService) {}
+}
+```
+
+**File**: `src/Innoventity.Client/src/app/core/navigation/main-nav/main-nav.component.html` (new)
+
+```html
+@if (links().length > 0) {
+  <nav aria-label="Main">
+    @for (link of links(); track link.path) {
+      <a
+        [routerLink]="link.path"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        ariaCurrentWhenActive="page">{{ link.label }}</a>
+    }
+  </nav>
+}
+```
+
+**File**: `src/Innoventity.Client/src/app/core/navigation/main-nav/main-nav.component.scss` (new)
+
+```scss
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+a {
+  padding: 0.25rem 0;
+  color: rgba(0, 0, 0, 0.7);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+
+  &:hover,
+  &.active {
+    color: var(--mat-sys-primary);
+  }
+
+  &.active {
+    border-bottom-color: currentColor;
+  }
+}
+```
+
+**File**: `src/Innoventity.Client/src/app/app.component.spec.ts` (modify)
+
+**Before** (line 23):
+
+```typescript
+  it('should render router outlet', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+```
+
+**After**:
+
+```typescript
+  it('should render the main navigation and the router outlet', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('app-main-nav')).not.toBeNull();
+```
+
+**Before** (line 7):
+
+```typescript
+      imports: [AppComponent],
+    }).compileComponents();
+```
+
+**After**:
+
+```typescript
+      imports: [AppComponent],
+      providers: [provideRouter([]), provideHttpClient()]
+    }).compileComponents();
+```
+
+**Before** (line 1):
+
+```typescript
+import { TestBed } from '@angular/core/testing';
+import { AppComponent } from './app.component';
+```
+
+**After**:
+
+```typescript
+import { provideHttpClient } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { AppComponent } from './app.component';
+```
+
+**File**: `src/Innoventity.Client/src/app/app.component.ts` (modify)
+
+**Before** (line 3):
+
+```typescript
+
+@Component({
+  selector: 'app-root',
+  imports: [RouterOutlet],
+```
+
+**After**:
+
+```typescript
+import { MainNavComponent } from './core/navigation/main-nav/main-nav.component';
+
+@Component({
+  selector: 'app-root',
+  imports: [RouterOutlet, MainNavComponent],
+```
+
+**File**: `src/Innoventity.Client/src/app/app.component.html` (modify)
+
+**Replace entire file**:
+
+```html
+<app-main-nav />
+<router-outlet />
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.spec.ts` (modify)
+
+**Before** (line 381):
+
+```typescript
+
+    it.each([
+      ['someone else', draft, 'another-actor'],
+      ['an unknown user', draft, null],
+      ['the owner once it is published', mockInnovation, mockInnovation.ownerId]
+    ])('should not offer publication to %s', async (_who, innovation, actorId) => {
+      await render(innovation, actorId);
+
+      expect(button('Submit for Publication')).toBeUndefined();
+```
+
+**After**:
+
+```typescript
+
+    it('should let the owner of a draft edit it', async () => {
+      await render(draft, draft.ownerId);
+
+      button('Edit Draft')!.click();
+
+      expect(mockRouter.navigate).toHaveBeenCalledWith(['/innovations', draft.id, 'edit']);
+    });
+
+    it.each([
+      ['someone else', draft, 'another-actor'],
+      ['an unknown user', draft, null],
+      ['the owner once it is published', mockInnovation, mockInnovation.ownerId]
+    ])('should offer neither action to %s', async (_who, innovation, actorId) => {
+      await render(innovation, actorId);
+
+      expect(button('Edit Draft')).toBeUndefined();
+      expect(button('Submit for Publication')).toBeUndefined();
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.ts` (modify)
+
+**Before** (line 66):
+
+```typescript
+  }
+
+  async submit(): Promise<void> {
+```
+
+**After**:
+
+```typescript
+  }
+
+  edit(): void {
+    this.router.navigate(['/innovations', this.innovation()!.id, 'edit']);
+  }
+
+  async submit(): Promise<void> {
+```
+
+**Before** (line 34):
+
+```typescript
+
+  /** Only the owner can submit, and only while the innovation is still a draft. */
+  isOwnersDraft = computed(() => {
+```
+
+**After**:
+
+```typescript
+
+  /** Only the owner can edit or submit, and only while the innovation is still a draft. */
+  isOwnersDraft = computed(() => {
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovation-detail/innovation-detail.component.html` (modify)
+
+**Before** (line 195):
+
+```html
+          </button>
+        }
+```
+
+**After**:
+
+```html
+          </button>
+          <button mat-button [disabled]="submitting()" (click)="edit()">
+            <mat-icon>edit</mat-icon>
+            Edit Draft
+          </button>
+        }
+```
+
+**Verification**: `npm test -- main-nav app.component innovation-detail` passes. Signed in as an idea owner you see "New Innovation" and no affiliation links. Signed in as an R&D, Manufacturing or Sales/Marketing partner you see "Matching Innovations" and "Industry Affiliations". An Investor sees only "Innovations". Signed out, there is no navigation.
+
+---
+
+### T053: Make every filtered match reachable
+
+**Requirements**: SC-002; plan.md performance goals; `contracts/industry-taxonomy.openapi.yaml`
+
+**Dependencies**: T033, T036
+
+The list shows only the first 20 matches. It now has pages that keep the active filter. On the API side, innovations submitted at the same moment had no fixed order, so one could repeat or go missing between pages; the ID now breaks the tie.
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/ListInnovationsTests.cs` (modify)
+
+**Before** (line 428):
+
+```csharp
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>The OpenAPI contract gives page and pageSize a minimum of 1.</summary>
+    [Theory]
+    [InlineData("page=0", "page")]
+    [InlineData("page=-1", "page")]
+    [InlineData("pageSize=0", "pageSize")]
+    [InlineData("pageSize=-5", "pageSize")]
+    public async Task ListInnovations_PagingBelowMinimum_Returns400NamingTheParameter(string query, string parameter)
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?{query}", token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal($"{parameter} must be 1 or greater.", errors.GetProperty(parameter)[0].GetString());
+        Assert.Single(errors.EnumerateObject());
+    }
+
+    [Fact]
+    public async Task ListInnovations_PagingAtMinimum_IsAccepted()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations?page=1&pageSize=1", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var list = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var item = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(_innovation3Id, item.GetProperty("innovationId").GetGuid()); // the most recent one
+        Assert.Equal(3, list.GetProperty("totalCount").GetInt32());
+    }
+
+    /// <summary>
+    /// SC-002, zero missing matches: innovations published at the same instant still come back in
+    /// one fixed order, so walking the pages meets each of them exactly once.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_SameSubmittedAt_PagesFollowAUniqueOrder()
+    {
+        var publishedAt = DateTimeOffset.UtcNow;
+        var ids = Enumerable.Range(1, 5).Select(n => new Guid($"77777777-7777-7777-7777-77777777777{n}")).ToList();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var leaf = await context.IndustrySubsectors.SingleAsync(s => s.Id == SubC1Id);
+            foreach (var id in Enumerable.Reverse(ids)) // stored in the opposite order to the expected one
+            {
+                context.Innovations.Add(new Innovation(id)
+                {
+                    IdeaToken = Guid.NewGuid(),
+                    OwnerId = _ideaGeneratorId,
+                    IdeaSummary = new IdeaSummary
+                    {
+                        Title = $"Same Instant {id}", ProductType = "P", ResearchBackground = "B",
+                        ResearchCategory = ResearchCategory.Management, IprStatus = "None"
+                    },
+                    Product = new Product
+                    {
+                        ProductDescription = "d", TechnologyDescription = "d", TargetBeneficiaries = "d",
+                        ProductAdvantages = "d", DevelopmentPhase = "d", DevelopmentProcess = "d",
+                        ProductKeywords = "d", AdvantageKeywords = "d"
+                    },
+                    Market = new Market { TargetMarket = "m", TargetCustomerBase = "m", TargetCustomerType = "B2B" },
+                    CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "RD" },
+                    Status = InnovationStatus.Published,
+                    CreatedAt = publishedAt,
+                    SubmittedAt = publishedAt,
+                    TargetSubsectors = new List<IndustrySubsector> { leaf }
+                });
+            }
+            await context.SaveChangesAsync();
+        }
+
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+        var seen = new List<Guid>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var response = await _client.GetWithAuthAsync(
+                $"/innovations?taxonomyNodeId={SubC1Id}&page={page}&pageSize=2", token);
+            var list = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(page, list.GetProperty("page").GetInt32());
+            seen.AddRange(list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("innovationId").GetGuid()));
+        }
+
+        Assert.Equal(ids, seen);
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+```
+
+**File**: `src/Innoventity.API/Features/Innovations/ListInnovations.cs` (modify)
+
+**Before** (line 107):
+
+```csharp
+        .Produces<ListInnovationsResponse>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized);
+```
+
+**After**:
+
+```csharp
+        .Produces<ListInnovationsResponse>(StatusCodes.Status200OK)
+        .ProducesValidationProblem()
+        .ProducesProblem(StatusCodes.Status401Unauthorized);
+```
+
+**Before** (line 63):
+
+```csharp
+                .OrderByDescending(i => i.SubmittedAt) // Most recent first
+                .Skip(skip)
+```
+
+**After**:
+
+```csharp
+                .OrderByDescending(i => i.SubmittedAt) // Most recent first
+                .ThenBy(i => i.Id) // Unique tie-breaker: no innovation is repeated or skipped between pages (SC-002)
+                .Skip(skip)
+```
+
+**Before** (line 25):
+
+```csharp
+        {
+            // Start with base query: only Published innovations (not Drafts)
+```
+
+**After**:
+
+```csharp
+        {
+            // The contract gives both parameters a minimum of 1 (contracts/industry-taxonomy.openapi.yaml)
+            var pagingErrors = new Dictionary<string, string[]>();
+            if (page < 1)
+            {
+                pagingErrors["page"] = ["page must be 1 or greater."];
+            }
+            if (pageSize < 1)
+            {
+                pagingErrors["pageSize"] = ["pageSize must be 1 or greater."];
+            }
+            if (pagingErrors.Count > 0)
+            {
+                return Results.ValidationProblem(pagingErrors);
+            }
+
+            // Start with base query: only Published innovations (not Drafts)
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovations-list/innovations-list.component.spec.ts` (modify)
+
+**Before** (line 279):
+
+```typescript
+    });
+  });
+});
+```
+
+**After**:
+
+```typescript
+    });
+  });
+
+  describe('paging', () => {
+    const technology = { id: 'IND04', name: 'Technology' };
+    const manyMatches = { success: true, data: { ...mockListResponse, totalCount: 45 } };
+    const paginator = () => fixture.nativeElement.querySelector('mat-paginator');
+    const nextButton = (): HTMLButtonElement =>
+      fixture.nativeElement.querySelector('button.mat-mdc-paginator-navigation-next');
+
+    async function render(response: unknown): Promise<void> {
+      mockInnovationsService.listInnovations.mockResolvedValue(response);
+      fixture = TestBed.createComponent(InnovationsListComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('should reach the later matches of a filter, keeping the filter', async () => {
+      await render(manyMatches);
+      await component.onFilterNodeSelected(technology);
+      fixture.detectChanges();
+
+      nextButton().click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(mockInnovationsService.listInnovations)
+        .toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04', page: 2, pageSize: 20 });
+      expect(paginator().textContent).toContain('21 – 40 of 45');
+    });
+
+    it('should return to the first page when the filter changes', async () => {
+      await render(manyMatches);
+      await component.onPageChange({ pageIndex: 2, pageSize: 20, length: 45 });
+      expect(component.page()).toBe(3);
+
+      await component.onFilterNodeSelected(technology);
+
+      expect(mockInnovationsService.listInnovations)
+        .toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04', page: 1, pageSize: 20 });
+    });
+
+    it('should offer no pages when everything fits on one', async () => {
+      await render({ success: true, data: mockListResponse });
+
+      expect(paginator()).toBeNull();
+    });
+
+    it('should ignore a slow response for a page that has since been left', async () => {
+      await render(manyMatches);
+      let resolveSlow!: (value: unknown) => void;
+      mockInnovationsService.listInnovations.mockReturnValueOnce(new Promise(r => (resolveSlow = r)));
+      const slow = component.onPageChange({ pageIndex: 1, pageSize: 20, length: 45 });
+      await component.onPageChange({ pageIndex: 0, pageSize: 20, length: 45 });
+
+      resolveSlow({ success: true, data: { ...mockListResponse, items: [], totalCount: 0 } });
+      await slow;
+
+      expect(component.innovations()).toHaveLength(2);
+    });
+  });
+});
+```
+
+**Before** (line 254):
+
+```typescript
+
+      expect(mockInnovationsService.listInnovations).toHaveBeenLastCalledWith({ taxonomyNodeId: undefined });
+      expect(component.activeFilter()).toBeNull();
+```
+
+**After**:
+
+```typescript
+
+      expect(mockInnovationsService.listInnovations).toHaveBeenLastCalledWith({ taxonomyNodeId: undefined, page: 1, pageSize: 20 });
+      expect(component.activeFilter()).toBeNull();
+```
+
+**Before** (line 242):
+
+```typescript
+
+      expect(mockInnovationsService.listInnovations).toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04' });
+      expect(component.showFilterPicker()).toBe(false);
+```
+
+**After**:
+
+```typescript
+
+      expect(mockInnovationsService.listInnovations).toHaveBeenLastCalledWith({ taxonomyNodeId: 'IND04', page: 1, pageSize: 20 });
+      expect(component.showFilterPicker()).toBe(false);
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovations-list/innovations-list.component.ts` (modify)
+
+**Before** (line 79):
+
+```typescript
+  }
+
+  viewDetail(innovationId: string): void {
+```
+
+**After**:
+
+```typescript
+  }
+
+  /** Loads another page of the same results; the active filter stays in force. */
+  async onPageChange(event: PageEvent): Promise<void> {
+    this.page.set(event.pageIndex + 1);
+    await this.reload();
+  }
+
+  viewDetail(innovationId: string): void {
+```
+
+**Before** (line 54):
+
+```typescript
+    const filter = this.activeFilter();
+    const result = await this.innovationsService.listInnovations({ taxonomyNodeId: filter?.id });
+
+    // The filter changed while this request was in flight; the newer request owns the view.
+    if (filter !== this.activeFilter()) {
+```
+
+**After**:
+
+```typescript
+    const request = ++this.latestRequest;
+    const result = await this.innovationsService.listInnovations({
+      taxonomyNodeId: this.activeFilter()?.id,
+      page: this.page(),
+      pageSize: this.pageSize
+    });
+
+    // The filter or page changed while this request was in flight; the newer request owns the view.
+    if (request !== this.latestRequest) {
+```
+
+**Before** (line 47):
+
+```typescript
+    this.activeFilter.set(filter);
+    this.loading.set(true);
+```
+
+**After**:
+
+```typescript
+    this.activeFilter.set(filter);
+    this.page.set(1);
+    await this.reload();
+  }
+
+  private async reload(): Promise<void> {
+    this.loading.set(true);
+```
+
+**Before** (line 35):
+
+```typescript
+  showFilterPicker = signal(false);
+
+  constructor(
+```
+
+**After**:
+
+```typescript
+  showFilterPicker = signal(false);
+
+  readonly pageSize = 20;
+  /** 1-based, like the API's page parameter. */
+  page = signal(1);
+  private latestRequest = 0;
+
+  constructor(
+```
+
+**Before** (line 23):
+
+```typescript
+    MatIconModule,
+    IndustrySubsectorPickerComponent
+```
+
+**After**:
+
+```typescript
+    MatIconModule,
+    MatPaginatorModule,
+    IndustrySubsectorPickerComponent
+```
+
+**Before** (line 8):
+
+```typescript
+import { MatIconModule } from '@angular/material/icon';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**After**:
+
+```typescript
+import { MatIconModule } from '@angular/material/icon';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { InnovationsService } from '../../../core/services/innovations.service';
+```
+
+**File**: `src/Innoventity.Client/src/app/features/innovations/innovations-list/innovations-list.component.html` (modify)
+
+**Before** (line 105):
+
+```html
+      </div>
+    }
+  }
+```
+
+**After**:
+
+```html
+      </div>
+    }
+
+    @if (totalCount() > pageSize) {
+      <mat-paginator
+        aria-label="Pages of innovations"
+        [length]="totalCount()"
+        [pageSize]="pageSize"
+        [pageIndex]="page() - 1"
+        [hidePageSize]="true"
+        (page)="onPageChange($event)">
+      </mat-paginator>
+    }
+  }
+```
+
+**Verification**: `dotnet test --filter ListInnovationsTests` and `npm test -- innovations-list` pass. Before the change, the four paging-limit cases and the tie-break test fail in the API, and the paging tests fail in the client. `GET /innovations?page=0` returns 400 and names `page`.
+
+---
+
+### T054: Stop `Disable()` succeeding when references were not loaded
+
+**Requirements**: FR-009
+
+**Dependencies**: T007, T008, T009, T010, T011, T014
+
+`Disable()` counted loaded navigations, so a referenced node fetched without its references could be disabled. The caller must now supply the usage, and the only code that produces it asks the database. The four levels share this rule through a new `TaxonomyNode` base class.
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Industries/TaxonomyNodeGuardTests.cs` (modify)
+
+**Replace entire file**:
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Innoventity.API.Tests.Integration.Features.Industries;
+
+/// <summary>
+/// FR-009: a taxonomy node at any level cannot be disabled while an Innovation
+/// targets, or an Actor is affiliated with, a Subsector in its branch. The rule belongs to the
+/// domain model (TaxonomyNode), not solely to EF's DeleteBehavior.Restrict.
+/// Every node here is fetched without includes: a caller that forgets to load the references
+/// must still be refused.
+/// </summary>
+public class TaxonomyNodeGuardTests : IDisposable
+{
+    private const string LeafId = "IND04-SS01-SC01-SB03";
+
+    private readonly DbContextOptions<AppDbContext> _options = new DbContextOptionsBuilder<AppDbContext>()
+        .UseInMemoryDatabase($"TestDb_TaxonomyGuard_{Guid.NewGuid()}")
+        .Options;
+
+    private readonly AppDbContext _context;
+
+    public TaxonomyNodeGuardTests()
+    {
+        _context = new AppDbContext(_options);
+        _context.Database.EnsureCreated(); // applies the HasData taxonomy seed
+        _context.ChangeTracker.Clear();
+    }
+
+    public void Dispose()
+    {
+        _context.Database.EnsureDeleted();
+        _context.Dispose();
+    }
+
+    /// <summary>The leaf and each of its ancestors, against both kinds of reference.</summary>
+    public static TheoryData<string, bool> EveryLevelAndReferenceKind()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var nodeId in new[] { "IND04", "IND04-SS01", "IND04-SS01-SC01", LeafId })
+        {
+            data.Add(nodeId, true);
+            data.Add(nodeId, false);
+        }
+        return data;
+    }
+
+    private async Task ReferenceLeafAsync(bool byInnovation)
+    {
+        // A separate context, so the context under test never sees the reference being made.
+        await using var context = new AppDbContext(_options);
+        var leaf = await context.IndustrySubsectors.SingleAsync(s => s.Id == LeafId);
+        var actor = new Actor(Guid.NewGuid())
+        {
+            Email = "guard-test@innoventity.dev",
+            FirstName = "Guard",
+            LastName = "Tester",
+            ActorType = byInnovation ? ActorType.IdeaGenerator : ActorType.Manufacturing,
+            PasswordHash = "hash",
+            PasswordSalt = "salt"
+        };
+        context.Actors.Add(actor);
+
+        if (byInnovation)
+        {
+            context.Innovations.Add(BuildInnovation(actor.Id, leaf));
+        }
+        else
+        {
+            actor.AffiliatedSubsectors.Add(leaf);
+        }
+        await context.SaveChangesAsync();
+    }
+
+    private static Innovation BuildInnovation(Guid ownerId, IndustrySubsector target) => new(Guid.NewGuid())
+    {
+        IdeaToken = Guid.NewGuid(),
+        OwnerId = ownerId,
+        IdeaSummary = new IdeaSummary
+        {
+            Title = "Guard Test Innovation",
+            ProductType = "Test",
+            ResearchBackground = "Background",
+            ResearchCategory = ResearchCategory.Engineering,
+            IprStatus = "None"
+        },
+        Product = new Product
+        {
+            ProductDescription = "d", TechnologyDescription = "d", ProductAdvantages = "d",
+            DevelopmentPhase = "d", DevelopmentProcess = "d", TargetBeneficiaries = "d",
+            ProductKeywords = "d", AdvantageKeywords = "d"
+        },
+        Market = new Market { TargetMarket = "m", TargetCustomerBase = "m", TargetCustomerType = "B2B" },
+        CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "RD" },
+        Status = InnovationStatus.Draft,
+        CreatedAt = DateTimeOffset.UtcNow,
+        TargetSubsectors = new List<IndustrySubsector> { target }
+    };
+
+    private async Task<TaxonomyNode> FetchWithoutIncludesAsync(string nodeId) =>
+        (TaxonomyNode?)await _context.Industries.FindAsync(nodeId)
+        ?? (TaxonomyNode?)await _context.IndustrySuperSectors.FindAsync(nodeId)
+        ?? (TaxonomyNode?)await _context.IndustrySectors.FindAsync(nodeId)
+        ?? await _context.IndustrySubsectors.SingleAsync(s => s.Id == nodeId);
+
+    [Theory]
+    [MemberData(nameof(EveryLevelAndReferenceKind))]
+    public async Task Disable_NodeInUse_Throws(string nodeId, bool byInnovation)
+    {
+        await ReferenceLeafAsync(byInnovation);
+        var node = await FetchWithoutIncludesAsync(nodeId);
+        var usage = await _context.GetTaxonomyNodeUsageAsync(nodeId);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => node.Disable(usage));
+
+        Assert.Contains($"Cannot disable '{node.Name}' ({nodeId}): it is in use", exception.Message);
+        Assert.True(node.IsEnabled);
+    }
+
+    [Theory]
+    [InlineData("IND05")]
+    [InlineData("IND05-SS01")]
+    [InlineData("IND05-SS01-SC01")]
+    [InlineData("IND05-SS01-SC01-SB01")]
+    public async Task Disable_NodeInAnUnreferencedBranch_Succeeds(string nodeId)
+    {
+        await ReferenceLeafAsync(byInnovation: true); // a reference in another branch must not block this one
+        var node = await FetchWithoutIncludesAsync(nodeId);
+
+        node.Disable(await _context.GetTaxonomyNodeUsageAsync(nodeId));
+        await _context.SaveChangesAsync();
+
+        _context.ChangeTracker.Clear();
+        Assert.False((await FetchWithoutIncludesAsync(nodeId)).IsEnabled);
+    }
+}
+```
+
+**File**: `tests/Innoventity.API.Tests/Unit/Domain/Entities/IndustryTests.cs` (modify)
+
+**Before** (line 65):
+
+```csharp
+    [Fact]
+    public void FourLevelChain_Should_LinkViaExplicitForeignKeys()
+```
+
+**After**:
+
+```csharp
+    [Fact]
+    public void Disable_Should_Refuse_A_Referenced_Node()
+    {
+        var industry = new Industry("IND01") { Name = "Oil & Gas" };
+        var inUse = new TaxonomyNodeUsage("IND01", IsReferenced: true);
+
+        Assert.Throws<InvalidOperationException>(() => industry.Disable(inUse));
+        Assert.True(industry.IsEnabled);
+    }
+
+    [Fact]
+    public void Disable_Should_Refuse_Usage_Read_For_A_Different_Node()
+    {
+        var industry = new Industry("IND01") { Name = "Oil & Gas" };
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => industry.Disable(new TaxonomyNodeUsage("IND02", IsReferenced: false)));
+
+        Assert.Contains("Usage of 'IND02' was supplied for node 'IND01'.", exception.Message);
+        Assert.True(industry.IsEnabled);
+    }
+
+    [Fact]
+    public void FourLevelChain_Should_LinkViaExplicitForeignKeys()
+```
+
+**File**: `src/Innoventity.API/Domain/Entities/TaxonomyNode.cs` (new)
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Innoventity.API.Domain.Common;
+
+namespace Innoventity.API.Domain.Entities;
+
+/// <summary>
+/// What the four taxonomy levels share: a name, an enabled flag, and the FR-009 rule that a
+/// node in use cannot be disabled. Not an EF entity itself; each level keeps
+/// its own table.
+/// </summary>
+public abstract class TaxonomyNode : EntityBase<string>
+{
+    protected TaxonomyNode() : base()
+    {
+    }
+
+    protected TaxonomyNode(string id) : base(id)
+    {
+    }
+
+    [Required]
+    [MaxLength(200)]
+    public required string Name { get; set; }
+
+    /// <summary>
+    /// Enabled by default. Init-only: after construction, <see cref="Disable"/> is the only
+    /// way to turn a node off, so the FR-009 guard cannot be bypassed.
+    /// </summary>
+    public bool IsEnabled { get => _isEnabled; init => _isEnabled = value; }
+    private bool _isEnabled = true;
+
+    /// <summary>
+    /// Disables this node unless it is in use (FR-009). The caller has to supply the usage,
+    /// read with <c>AppDbContext.GetTaxonomyNodeUsageAsync</c>, so navigations that were never
+    /// loaded cannot be mistaken for "unreferenced".
+    /// </summary>
+    public void Disable(TaxonomyNodeUsage usage)
+    {
+        EnsureNotInUse("disable", usage);
+        _isEnabled = false;
+    }
+
+    private void EnsureNotInUse(string action, TaxonomyNodeUsage usage)
+    {
+        if (usage.NodeId != Id)
+        {
+            throw new ArgumentException($"Usage of '{usage.NodeId}' was supplied for node '{Id}'.", nameof(usage));
+        }
+
+        if (usage.IsReferenced)
+        {
+            throw new InvalidOperationException(
+                $"Cannot {action} '{Name}' ({Id}): it is in use by at least one Innovation's target Subsectors or Actor's affiliations.");
+        }
+    }
+}
+
+/// <summary>Whether anything references a taxonomy node, directly or through a descendant Subsector.</summary>
+/// <param name="NodeId">The node, at any level, that was checked</param>
+/// <param name="IsReferenced">True if an Innovation targets, or an Actor is affiliated with, any Subsector in its branch</param>
+public sealed record TaxonomyNodeUsage(string NodeId, bool IsReferenced);
+```
+
+**File**: `src/Innoventity.API/Domain/Entities/Industry.cs` (modify)
+
+**Replace entire file**:
+
+```csharp
+namespace Innoventity.API.Domain.Entities;
+
+/// <summary>
+/// Top-level industry classification node; root of the 4-level taxonomy hierarchy
+/// (Industry -&gt; IndustrySuperSector -&gt; IndustrySector -&gt; IndustrySubsector) (007-industry-taxonomy FR-001).
+/// Inherits identity-based equality from EntityBase&lt;string&gt; (R9.1).
+/// </summary>
+public class Industry : TaxonomyNode
+{
+    public Industry() : base()
+    {
+    }
+
+    public Industry(string id) : base(id)
+    {
+    }
+
+    /// <summary>
+    /// Zero or more child Supersectors.
+    /// </summary>
+    public ICollection<IndustrySuperSector> SuperSectors { get; set; } = new List<IndustrySuperSector>();
+}
+```
+
+**File**: `src/Innoventity.API/Domain/Entities/IndustrySuperSector.cs` (modify)
+
+**Replace entire file**:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+namespace Innoventity.API.Domain.Entities;
+
+/// <summary>
+/// Second-level taxonomy node; belongs to exactly one Industry (007-industry-taxonomy FR-001).
+/// </summary>
+public class IndustrySuperSector : TaxonomyNode
+{
+    public IndustrySuperSector() : base()
+    {
+    }
+
+    public IndustrySuperSector(string id) : base(id)
+    {
+    }
+
+    [Required]
+    public required string IndustryId { get; set; }
+
+    public Industry? Industry { get; set; }
+
+    public ICollection<IndustrySector> Sectors { get; set; } = new List<IndustrySector>();
+}
+```
+
+**File**: `src/Innoventity.API/Domain/Entities/IndustrySector.cs` (modify)
+
+**Replace entire file**:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+namespace Innoventity.API.Domain.Entities;
+
+/// <summary>
+/// Third-level taxonomy node; belongs to exactly one Supersector (007-industry-taxonomy FR-001).
+/// </summary>
+public class IndustrySector : TaxonomyNode
+{
+    public IndustrySector() : base()
+    {
+    }
+
+    public IndustrySector(string id) : base(id)
+    {
+    }
+
+    [Required]
+    public required string SuperSectorId { get; set; }
+
+    public IndustrySuperSector? SuperSector { get; set; }
+
+    public ICollection<IndustrySubsector> Subsectors { get; set; } = new List<IndustrySubsector>();
+}
+```
+
+**File**: `src/Innoventity.API/Domain/Entities/IndustrySubsector.cs` (modify)
+
+**Replace entire file**:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+namespace Innoventity.API.Domain.Entities;
+
+/// <summary>
+/// Leaf-level taxonomy node targeted by Innovations and declared by Actors
+/// (007-industry-taxonomy FR-001, FR-002, FR-006). Belongs to exactly one Sector.
+/// </summary>
+public class IndustrySubsector : TaxonomyNode
+{
+    public IndustrySubsector() : base()
+    {
+    }
+
+    public IndustrySubsector(string id) : base(id)
+    {
+    }
+
+    [Required]
+    public required string SectorId { get; set; }
+
+    public IndustrySector? Sector { get; set; }
+
+    /// <summary>
+    /// Inverse navigation: Innovations whose target Subsectors include this node.
+    /// Populated only when explicitly included.
+    /// </summary>
+    public ICollection<Innovation> TargetingInnovations { get; set; } = new List<Innovation>();
+
+    /// <summary>
+    /// Inverse navigation: Actors whose affiliations include this node.
+    /// Populated only when explicitly included.
+    /// </summary>
+    public ICollection<Actor> AffiliatedActors { get; set; } = new List<Actor>();
+}
+```
+
+**File**: `src/Innoventity.API/Infrastructure/Persistence/AppDbContext.cs` (modify)
+
+**Before** (line 40):
+
+```csharp
+    /// </summary>
+    public DbSet<FormalResponse> FormalResponses => Set<FormalResponse>();
+```
+
+**After**:
+
+```csharp
+    /// </summary>
+    public DbSet<FormalResponse> FormalResponses => Set<FormalResponse>();
+
+    /// <summary>
+    /// Reads from the database whether a taxonomy node, at any level, is in use (FR-009).
+    /// </summary>
+    public async Task<TaxonomyNodeUsage> GetTaxonomyNodeUsageAsync(
+        string nodeId, CancellationToken cancellationToken = default) =>
+        new(nodeId, await ReferencedSubsectorsIn(nodeId).AnyAsync(cancellationToken));
+
+    /// <summary>Subsectors at or below the node that an Innovation targets or an Actor is affiliated with.</summary>
+    private IQueryable<IndustrySubsector> ReferencedSubsectorsIn(string nodeId) =>
+        IndustrySubsectors
+            .Where(s =>
+                s.Id == nodeId ||
+                s.SectorId == nodeId ||
+                s.Sector!.SuperSectorId == nodeId ||
+                s.Sector!.SuperSector!.IndustryId == nodeId)
+            .Where(s => s.TargetingInnovations.Any() || s.AffiliatedActors.Any());
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Industries/GetIndustriesTests.cs` (modify)
+
+**Before** (line 155):
+
+```csharp
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await context.Set<IndustrySubsector>().SingleAsync(s => s.Name == "Pipelines")).Disable();
+```
+
+**After**:
+
+```csharp
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pipelines = await context.Set<IndustrySubsector>().SingleAsync(s => s.Name == "Pipelines");
+            pipelines.Disable(await context.GetTaxonomyNodeUsageAsync(pipelines.Id));
+```
+
+**Verification**: `dotnet test --filter "TaxonomyNodeGuardTests|IndustryTests|GetIndustriesTests"` passes. The new tests do not compile until `TaxonomyNode` exists. They fetch each node without any includes. `dotnet ef migrations has-pending-model-changes` (run with an EF tool version that matches the project) reports no changes.
+
+---
+
+### T055: Guard deletion of a referenced taxonomy node in the domain model
+
+**Requirements**: FR-009, T007
+
+**Dependencies**: T054
+
+Only the database stopped the deletion of a node in use, with an error that does not say why. `AppDbContext` now checks every taxonomy node it is about to delete. EF would otherwise report its own relationship error first, so cascade handling is moved to the save.
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Industries/TaxonomyNodeGuardTests.cs` (modify)
+
+**Before** (line 135):
+
+```csharp
+        Assert.False((await FetchWithoutIncludesAsync(nodeId)).IsEnabled);
+    }
+}
+```
+
+**After**:
+
+```csharp
+        Assert.False((await FetchWithoutIncludesAsync(nodeId)).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Delete_UnreferencedSubsector_Succeeds()
+    {
+        const string nodeId = "IND05-SS01-SC01-SB01";
+        _context.Remove(await FetchWithoutIncludesAsync(nodeId));
+
+        await _context.SaveChangesAsync();
+
+        Assert.False(await _context.IndustrySubsectors.AnyAsync(s => s.Id == nodeId));
+    }
+}
+```
+
+**Before** (line 121):
+
+```csharp
+    [Theory]
+    [InlineData("IND05")]
+```
+
+**After**:
+
+```csharp
+    [Theory]
+    [MemberData(nameof(EveryLevelAndReferenceKind))]
+    public async Task Delete_NodeInUse_Throws(string nodeId, bool byInnovation)
+    {
+        await ReferenceLeafAsync(byInnovation);
+        var node = await FetchWithoutIncludesAsync(nodeId);
+        _context.Remove(node);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _context.SaveChangesAsync());
+
+        Assert.Contains($"Cannot delete '{node.Name}' ({nodeId}): it is in use", exception.Message);
+    }
+
+    [Fact]
+    public async Task Delete_NodeInUse_ThroughSynchronousSave_Throws()
+    {
+        await ReferenceLeafAsync(byInnovation: true);
+        _context.Remove(await FetchWithoutIncludesAsync(LeafId));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => _context.SaveChanges());
+
+        Assert.Contains("it is in use", exception.Message);
+    }
+
+    /// <summary>With the references tracked, EF has an opinion of its own; the domain message must still win.</summary>
+    [Fact]
+    public async Task Delete_NodeInUse_WithReferencesLoaded_ThrowsTheSameMessage()
+    {
+        await ReferenceLeafAsync(byInnovation: true);
+        var leaf = await _context.IndustrySubsectors
+            .Include(s => s.TargetingInnovations)
+            .SingleAsync(s => s.Id == LeafId);
+        _context.Remove(leaf);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _context.SaveChangesAsync());
+
+        Assert.Contains("it is in use", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("IND05")]
+```
+
+**Before** (line 7):
+
+```csharp
+/// <summary>
+/// FR-009: a taxonomy node at any level cannot be disabled while an Innovation
+```
+
+**After**:
+
+```csharp
+/// <summary>
+/// FR-009: a taxonomy node at any level can be neither disabled nor deleted while an Innovation
+```
+
+**File**: `tests/Innoventity.API.Tests/Unit/Domain/Entities/IndustryTests.cs` (modify)
+
+**Before** (line 71):
+
+```csharp
+        Assert.Throws<InvalidOperationException>(() => industry.Disable(inUse));
+        Assert.True(industry.IsEnabled);
+```
+
+**After**:
+
+```csharp
+        Assert.Throws<InvalidOperationException>(() => industry.Disable(inUse));
+        Assert.Throws<InvalidOperationException>(() => industry.EnsureDeletable(inUse));
+        Assert.True(industry.IsEnabled);
+```
+
+**Before** (line 65):
+
+```csharp
+    [Fact]
+    public void Disable_Should_Refuse_A_Referenced_Node()
+```
+
+**After**:
+
+```csharp
+    [Fact]
+    public void Disable_And_EnsureDeletable_Should_Refuse_A_Referenced_Node()
+```
+
+**File**: `src/Innoventity.API/Domain/Entities/TaxonomyNode.cs` (modify)
+
+**Before** (line 41):
+
+```csharp
+    }
+
+    private void EnsureNotInUse(string action, TaxonomyNodeUsage usage)
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>
+    /// Throws if this node is in use (FR-009). AppDbContext calls this for every taxonomy node
+    /// it is about to delete, whoever asked for the deletion.
+    /// </summary>
+    public void EnsureDeletable(TaxonomyNodeUsage usage) => EnsureNotInUse("delete", usage);
+
+    private void EnsureNotInUse(string action, TaxonomyNodeUsage usage)
+```
+
+**Before** (line 7):
+
+```csharp
+/// What the four taxonomy levels share: a name, an enabled flag, and the FR-009 rule that a
+/// node in use cannot be disabled. Not an EF entity itself; each level keeps
+```
+
+**After**:
+
+```csharp
+/// What the four taxonomy levels share: a name, an enabled flag, and the FR-009 rule that a
+/// node in use can be neither disabled nor deleted. Not an EF entity itself; each level keeps
+```
+
+**File**: `src/Innoventity.API/Infrastructure/Persistence/AppDbContext.cs` (modify)
+
+**Before** (line 47):
+
+```csharp
+        string nodeId, CancellationToken cancellationToken = default) =>
+        new(nodeId, await ReferencedSubsectorsIn(nodeId).AnyAsync(cancellationToken));
+```
+
+**After**:
+
+```csharp
+        string nodeId, CancellationToken cancellationToken = default) =>
+        new(nodeId, await ReferencedSubsectorsIn(nodeId).AnyAsync(cancellationToken));
+
+    /// <summary>Every save passes through here or the async overload, so no caller can delete a node in use.</summary>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        foreach (var node in TaxonomyNodesToDelete())
+        {
+            node.EnsureDeletable(new TaxonomyNodeUsage(node.Id, ReferencedSubsectorsIn(node.Id).Any()));
+        }
+
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        foreach (var node in TaxonomyNodesToDelete())
+        {
+            node.EnsureDeletable(await GetTaxonomyNodeUsageAsync(node.Id, cancellationToken));
+        }
+
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private List<TaxonomyNode> TaxonomyNodesToDelete() =>
+        ChangeTracker.Entries<TaxonomyNode>()
+            .Where(entry => entry.State == EntityState.Deleted)
+            .Select(entry => entry.Entity)
+            .ToList();
+```
+
+**Before** (line 9):
+
+```csharp
+        : base(options)
+    {
+    }
+```
+
+**After**:
+
+```csharp
+        : base(options)
+    {
+        // Leave EF's own "association has been severed" check until SaveChanges, so that deleting a
+        // taxonomy node that is in use always fails with the domain model's message (FR-009).
+        ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges;
+    }
+```
+
+**Before** (line 1):
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+```
+
+**After**:
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+```
+
+**Verification**: `dotnet test --filter "TaxonomyNodeGuardTests|IndustryTests"` passes: all four levels, for Innovation and Actor references, and the synchronous save too. The new tests do not compile until `EnsureDeletable` exists.
+
+---
+
+### T057: Reject a Subsector whose branch is disabled
+
+**Requirements**: FR-009, Edge Case 1
+
+**Dependencies**: T025, T038
+
+The lookup checked only the Subsector itself, so a leaf under a disabled Sector, Supersector or Industry was still accepted although the picker hides it.
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/CreateInnovationTests.cs` (modify)
+
+**Before** (line 271):
+
+```csharp
+    }
+
+    /// <summary>Contract: an unknown Subsector ID is rejected with 400 rather than silently dropped.</summary>
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task CreateInnovation_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(new
+        {
+            title = "Should Be Rejected",
+            productType = "Test",
+            researchCategory = "Engineering",
+            researchBackground = "Background",
+            hasIPR = true,
+            hasRightToUse = true,
+            targetSubsectorIds = new[] { leafId }
+        }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("targetSubsectorIds")[0].GetString());
+    }
+
+    /// <summary>Contract: an unknown Subsector ID is rejected with 400 rather than silently dropped.</summary>
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/UpdateInnovationTests.cs` (modify)
+
+**Before** (line 426):
+
+```csharp
+    }
+
+    public void Dispose()
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task UpdateInnovation_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { targetSubsectorIds = new[] { leafId } }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("targetSubsectorIds")[0].GetString());
+    }
+
+    public void Dispose()
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Actors/IndustryAffiliationsTests.cs` (modify)
+
+**Before** (line 243):
+
+```csharp
+    }
+
+    /// <summary>FR-007: the capability is not offered to actor types other than Manufacturing/SalesMarketing/RD.</summary>
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task PutAffiliations_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.PutWithAuthAsync("/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { leafId } }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("subsectorIds")[0].GetString());
+    }
+
+    /// <summary>FR-007: the capability is not offered to actor types other than Manufacturing/SalesMarketing/RD.</summary>
+```
+
+**File**: `src/Innoventity.API/Features/Industries/SubsectorLookup.cs` (modify)
+
+**Replace entire file**:
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Innoventity.API.Features.Industries;
+
+/// <summary>
+/// Resolves client-supplied leaf Subsector IDs for the endpoints that write them.
+/// Unknown and disabled IDs are errors regardless of what the picker UI displayed, and a
+/// Subsector counts as disabled when any of its ancestors is (007-industry-taxonomy FR-009 Edge Case).
+/// </summary>
+public static class SubsectorLookup
+{
+    /// <returns>The matching Subsectors, or an error message when any ID is unusable.</returns>
+    public static async Task<(List<IndustrySubsector> Subsectors, string? Error)> FindSelectableSubsectorsAsync(
+        this AppDbContext context, IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return ([], null);
+        }
+
+        var matches = await context.IndustrySubsectors
+            .Where(s => ids.Contains(s.Id))
+            .Select(s => new
+            {
+                Subsector = s,
+                IsSelectable = s.IsEnabled
+                    && s.Sector!.IsEnabled
+                    && s.Sector!.SuperSector!.IsEnabled
+                    && s.Sector!.SuperSector!.Industry!.IsEnabled
+            })
+            .ToListAsync();
+
+        if (matches.Count != ids.Distinct().Count())
+        {
+            return ([], "One or more Subsector IDs do not exist.");
+        }
+
+        return matches.All(m => m.IsSelectable)
+            ? (matches.Select(m => m.Subsector).ToList(), null)
+            : ([], "One or more Subsector IDs are disabled, or belong to a disabled branch.");
+    }
+}
+```
+
+**Verification**: `dotnet test --filter DisabledBranch` passes for create, update and affiliations at all three ancestor levels. All of these cases fail before the `SubsectorLookup.cs` change.
+
+---
+
+### T059: Align the declared response types and the README with the API
+
+**Requirements**: T028, `AGENTS.md`
+
+**Dependencies**: T053, T057
+
+The list and update handlers returned anonymous objects with a nested `ideaSummary`, while their declared types were flat, so the OpenAPI document described a response the API never sends. The handlers now return the declared types.
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/ListInnovationsTests.cs` (modify)
+
+**Before** (line 515):
+
+```csharp
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+    /// deserializing fails if the endpoint and its published contract drift apart.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_Body_MatchesTheDeclaredResponseType()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations", token);
+        var list = await response.Content.ReadFromJsonAsync<ListInnovationsResponse>();
+
+        Assert.Equal(1, list!.Page);
+        Assert.Equal(20, list.PageSize);
+        Assert.Equal([_innovation3Id, _innovation2Id, _innovation1Id], list.Items.Select(i => i.InnovationId));
+        var item = list.Items[^1];
+        Assert.Equal(new IdeaSummaryResponse("Quantum Battery Prototype", "Energy Storage Device", "Engineering"), item.IdeaSummary);
+        Assert.Equal("Published", item.Status);
+        Assert.NotNull(item.SubmittedAt);
+        Assert.Equal(
+            new OwnerInfo { ActorId = _ideaGeneratorId, FirstName = "Sarah", LastName = "Chen", DisplayName = "Sarah Chen" },
+            item.Owner);
+        Assert.Equal(["Test Sub A1", "Test Sub B1"], item.TargetSubsectors.Order());
+        Assert.Equal(["RD", "Manufacturing"], item.PartnersNeeded);
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+```
+
+**Before** (line 4):
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+```
+
+**After**:
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Innovations;
+using Innoventity.API.Infrastructure.Persistence;
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/UpdateInnovationTests.cs` (modify)
+
+**Before** (line 459):
+
+```csharp
+    }
+
+    public void Dispose()
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+    /// deserializing fails if the endpoint and its published contract drift apart.
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_Body_MatchesTheDeclaredResponseType()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { title = "Renamed" }), token);
+        var body = await response.Content.ReadFromJsonAsync<UpdateInnovationResponse>();
+
+        Assert.Equal(_draftInnovationId, body!.InnovationId);
+        Assert.Equal(new IdeaSummaryResponse("Renamed", "Energy Storage Device", "Engineering"), body.IdeaSummary);
+        Assert.Equal("Draft", body.Status);
+        Assert.Equal(_ideaGeneratorId, body.OwnerId);
+        Assert.NotEqual(default, body.ModifiedAt);
+    }
+
+    public void Dispose()
+```
+
+**Before** (line 4):
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+```
+
+**After**:
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Innovations;
+using Innoventity.API.Infrastructure.Persistence;
+```
+
+**File**: `src/Innoventity.API/Features/Innovations/IdeaSummaryResponse.cs` (new)
+
+```csharp
+using Innoventity.API.Domain.Entities;
+
+namespace Innoventity.API.Features.Innovations;
+
+/// <summary>
+/// The nested <c>ideaSummary</c> object shared by the update and list responses.
+/// </summary>
+/// <param name="Title">Innovation title</param>
+/// <param name="ProductType">Product type</param>
+/// <param name="ResearchCategory">Management, Engineering or NaturalScience</param>
+public record IdeaSummaryResponse(string Title, string ProductType, string ResearchCategory)
+{
+    public static IdeaSummaryResponse From(IdeaSummary summary) =>
+        new(summary.Title, summary.ProductType, summary.ResearchCategory.ToString());
+}
+```
+
+**File**: `src/Innoventity.API/Features/Innovations/ListInnovations.cs` (modify)
+
+**Before** (line 195):
+
+```csharp
+    /// <summary>
+    /// Target industries
+```
+
+**After**:
+
+```csharp
+    /// <summary>
+    /// Names of the targeted leaf Subsectors
+```
+
+**Before** (line 166):
+
+```csharp
+    /// Innovation title
+    /// </summary>
+    public required string Title { get; init; }
+
+    /// <summary>
+    /// Product type
+    /// </summary>
+    public required string ProductType { get; init; }
+
+    /// <summary>
+    /// Research category
+    /// </summary>
+    public required string ResearchCategory { get; init; }
+```
+
+**After**:
+
+```csharp
+    /// Title, product type and research category
+    /// </summary>
+    public required IdeaSummaryResponse IdeaSummary { get; init; }
+```
+
+**Before** (line 111):
+
+```csharp
+            return Results.Ok(new
+            {
+                items,
+                totalCount,
+                page,
+                pageSize
+```
+
+**After**:
+
+```csharp
+            return Results.Ok(new ListInnovationsResponse
+            {
+                Items = items,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize
+```
+
+**Before** (line 85):
+
+```csharp
+            var items = innovations.Select(i => new
+            {
+                innovationId = i.Id,
+                ideaSummary = new
+                {
+                    title = i.IdeaSummary.Title,
+                    productType = i.IdeaSummary.ProductType,
+                    researchCategory = i.IdeaSummary.ResearchCategory.ToString()
+                },
+                status = i.Status.ToString(),
+                submittedAt = i.SubmittedAt,
+                owner = new
+                {
+                    actorId = i.OwnerId,
+                    firstName = i.Owner?.FirstName,
+                    lastName = i.Owner?.LastName,
+                    displayName = $"{i.Owner?.FirstName} {i.Owner?.LastName}".Trim()
+                },
+                targetSubsectors = i.TargetSubsectors.Select(s => s.Name).ToList(),
+                partnersNeeded = (i.CollaborationRequirement.PartnersNeeded ?? string.Empty)
+```
+
+**After**:
+
+```csharp
+            var items = innovations.Select(i => new InnovationListItem
+            {
+                InnovationId = i.Id,
+                IdeaSummary = IdeaSummaryResponse.From(i.IdeaSummary),
+                Status = i.Status.ToString(),
+                SubmittedAt = i.SubmittedAt,
+                Owner = new OwnerInfo
+                {
+                    ActorId = i.OwnerId,
+                    FirstName = i.Owner!.FirstName,
+                    LastName = i.Owner!.LastName,
+                    DisplayName = i.Owner!.DisplayName
+                },
+                TargetSubsectors = i.TargetSubsectors.Select(s => s.Name).ToList(),
+                PartnersNeeded = (i.CollaborationRequirement.PartnersNeeded ?? string.Empty)
+```
+
+**File**: `src/Innoventity.API/Features/Innovations/UpdateInnovation.cs` (modify)
+
+**Before** (line 291):
+
+```csharp
+    /// Updated title
+    /// </summary>
+    public required string Title { get; init; }
+
+    /// <summary>
+    /// Product type
+    /// </summary>
+    public required string ProductType { get; init; }
+
+    /// <summary>
+    /// Research category
+    /// </summary>
+    public required string ResearchCategory { get; init; }
+```
+
+**After**:
+
+```csharp
+    /// Updated title, product type and research category
+    /// </summary>
+    public required IdeaSummaryResponse IdeaSummary { get; init; }
+```
+
+**Before** (line 143):
+
+```csharp
+            return Results.Ok(new
+            {
+                innovationId = innovation.Id,
+                ideaSummary = new
+                {
+                    title = innovation.IdeaSummary.Title,
+                    productType = innovation.IdeaSummary.ProductType,
+                    researchCategory = innovation.IdeaSummary.ResearchCategory.ToString()
+                },
+                status = innovation.Status.ToString(),
+                modifiedAt = DateTimeOffset.UtcNow, // Use current timestamp for response
+                ownerId = innovation.OwnerId
+```
+
+**After**:
+
+```csharp
+            return Results.Ok(new UpdateInnovationResponse
+            {
+                InnovationId = innovation.Id,
+                IdeaSummary = IdeaSummaryResponse.From(innovation.IdeaSummary),
+                Status = innovation.Status.ToString(),
+                ModifiedAt = DateTimeOffset.UtcNow, // Use current timestamp for response
+                OwnerId = innovation.OwnerId
+```
+
+**File**: `src/Innoventity.Client/src/app/core/models/innovation.model.ts` (modify)
+
+**Before** (line 130):
+
+```typescript
+  innovationId: string;
+  title: string;
+  productType: string;
+  researchCategory: string;
+```
+
+**After**:
+
+```typescript
+  innovationId: string;
+  ideaSummary: IdeaSummaryListItem;
+```
+
+**File**: `README.md` (modify)
+
+**Before** (line 206):
+
+```markdown
+---
+
+## Architecture Notes
+```
+
+**After**:
+
+````markdown
+---
+
+## Industry Taxonomy (007-industry-taxonomy)
+
+Industries form a 4-level tree: Industry → Supersector → Sector → Subsector (10 / 20 / 41 / 114 nodes). Innovations target Subsectors, and Manufacturing, R&D and Sales/Marketing partners declare the Subsectors they specialise in.
+
+| Endpoint | Method | Description | Auth |
+|----------|--------|-------------|------|
+| `/industries` | GET | Nested taxonomy tree; disabled nodes are left out | Public |
+| `/innovations?taxonomyNodeId={id}&page={n}&pageSize={n}` | GET | Published innovations at or below a node of any level; `page` and `pageSize` start at 1 | All authenticated |
+| `/innovations/matching` | GET | Published innovations that target one of your affiliations | Manufacturing, R&D, SalesMarketing |
+| `/actors/me/industry-affiliations` | GET | Your affiliations | Manufacturing, R&D, SalesMarketing |
+| `/actors/me/industry-affiliations` | PUT | Replace your affiliations: `{ "subsectorIds": [] }` | Manufacturing, R&D, SalesMarketing |
+
+`GET /industries` returns every level nested:
+
+```json
+[
+  {
+    "id": "IND04",
+    "name": "Technology",
+    "superSectors": [
+      {
+        "id": "IND04-SS01",
+        "name": "Technology",
+        "sectors": [
+          {
+            "id": "IND04-SS01-SC01",
+            "name": "Software & Computer Services",
+            "subsectors": [{ "id": "IND04-SS01-SC01-SB03", "name": "Software" }]
+          }
+        ]
+      }
+    ]
+  }
+]
+```
+
+**Breaking changes** from the earlier flat industry list:
+
+- Create and update take `targetSubsectorIds` instead of `targetIndustryIds`. An unknown ID, a disabled Subsector, or a Subsector in a disabled branch is refused with 400.
+- `GET /innovations` filters with `taxonomyNodeId` instead of `industryId`.
+- Innovation responses carry `targetSubsectors` instead of `targetIndustries`.
+
+---
+
+## Architecture Notes
+````
+
+**Before** (line 172):
+
+```markdown
+| `/innovations` | GET | Discover published innovations | All authenticated |
+| `/industries` | GET | Fetch industry reference list | Public |
+```
+
+**After**:
+
+```markdown
+| `/innovations` | GET | Discover published innovations | All authenticated |
+| `/industries` | GET | Fetch the nested industry taxonomy | Public |
+```
+
+**Before** (line 120):
+
+```markdown
+- Bidding: Submit → View → Update
+- Reference Data: Industries list
+```
+
+**After**:
+
+```markdown
+- Bidding: Submit → View → Update
+- Reference Data: Industry taxonomy (see [Industry Taxonomy](#industry-taxonomy-007-industry-taxonomy))
+```
+
+**Before** (line 55):
+
+```markdown
+      Bids/                 — Bid submission, viewing, updating
+      Industries/           — Reference data
+```
+
+**After**:
+
+```markdown
+      Bids/                 — Bid submission, viewing, updating
+      Industries/           — 4-level industry taxonomy (reference data)
+      Actors/               — Partner industry affiliations
+```
+
+**Verification**: `dotnet test --filter Body_MatchesTheDeclaredResponseType` passes; both tests read the real response into the declared type and check its values. They do not compile until the declared types are nested. `npx tsc --noEmit -p tsconfig.app.json` reports no errors.
+
+---
+
+### T056: Bring the 007 handlers and entities into mutation testing at 80% or more
+
+**Requirements**: Constitution §5, `AGENTS.md`
+
+**Dependencies**: T055, T057, T059
+
+The 007 handlers were missing from the mutation configuration, and the ones measured during implementation scored below 80%. This task lists them and closes the gaps: exact refusal messages, each publishing rule broken on its own, every field stored and kept on update, invalid actor claims, and the published OpenAPI names, tags and responses. The OpenAPI tests start their own host each, because endpoint names are set at startup and Stryker only credits startup code to the test that started the host.
+
+**File**: `src/Innoventity.API/stryker-config.json` (modify)
+
+**Before** (line 19):
+
+```json
+      "Domain/Entities/Market.cs",
+      "Domain/Entities/CollaborationRequirement.cs"
+```
+
+**After**:
+
+```json
+      "Domain/Entities/Market.cs",
+      "Domain/Entities/CollaborationRequirement.cs",
+      "Domain/Entities/TaxonomyNode.cs",
+      "Domain/Entities/Industry.cs",
+      "Domain/Entities/IndustrySuperSector.cs",
+      "Domain/Entities/IndustrySector.cs",
+      "Domain/Entities/IndustrySubsector.cs",
+      "Features/Actors/IndustryAffiliations.cs",
+      "Features/Industries/GetIndustries.cs",
+      "Features/Industries/SubsectorLookup.cs",
+      "Features/Innovations/CreateInnovation.cs",
+      "Features/Innovations/UpdateInnovation.cs",
+      "Features/Innovations/SubmitInnovation.cs",
+      "Features/Innovations/GetInnovation.cs",
+      "Features/Innovations/ListInnovations.cs",
+      "Features/Innovations/ListMatchingInnovations.cs",
+      "Features/Innovations/IdeaSummaryResponse.cs"
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Api/OpenApiContractTests.cs` (new)
+
+```csharp
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace Innoventity.API.Tests.Integration.Api;
+
+/// <summary>
+/// The published OpenAPI document for the endpoints 007-industry-taxonomy added or changed.
+/// Clients are generated from it (npm run api:generate), so names, tags and declared
+/// responses are part of the contract.
+/// </summary>
+public class OpenApiContractTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public OpenApiContractTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory;
+    }
+
+    [Theory]
+    [InlineData("/industries", "get", "GetIndustries", "Industries", "200")]
+    [InlineData("/innovations", "get", "ListInnovations", "Innovations", "200,400,401")]
+    [InlineData("/innovations", "post", "CreateInnovation", "Innovations", "201,400,401,403")]
+    [InlineData("/innovations/{id}", "get", "GetInnovation", "Innovations", "200")]
+    [InlineData("/innovations/{id}", "put", "UpdateInnovation", "Innovations", "200,400,401,403,404,409")]
+    [InlineData("/innovations/{id}/submit", "patch", "SubmitInnovation", "Innovations", "200,400,401,403,404,409")]
+    [InlineData("/innovations/matching", "get", "ListMatchingInnovations", "Innovations", "200,401,403")]
+    [InlineData("/actors/me/industry-affiliations", "get", "GetIndustryAffiliations", "Actors", "200,401,403")]
+    [InlineData("/actors/me/industry-affiliations", "put", "UpdateIndustryAffiliations", "Actors", "200,400,401,403")]
+    public async Task Operation_IsPublishedAsDocumented(
+        string path, string method, string operationId, string tag, string statusCodes)
+    {
+        // Its own host, not the shared one: endpoint names and tags are set at startup, and mutation
+        // testing only credits startup code to the test that started the host.
+        await using var factory = new WebApplicationFactory<Program>();
+        var document = await factory.CreateClient().GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+
+        var operation = document.GetProperty("paths").GetProperty(path).GetProperty(method);
+
+        Assert.Equal(operationId, operation.GetProperty("operationId").GetString());
+        Assert.Equal(tag, Assert.Single(operation.GetProperty("tags").EnumerateArray()).GetString());
+        Assert.Equal(statusCodes, string.Join(",",
+            operation.GetProperty("responses").EnumerateObject().Select(r => r.Name).Order()));
+    }
+
+    [Theory]
+    [InlineData("GET", "/innovations")]
+    [InlineData("POST", "/innovations")]
+    [InlineData("GET", "/innovations/11111111-1111-1111-1111-111111111111")]
+    [InlineData("PUT", "/innovations/11111111-1111-1111-1111-111111111111")]
+    [InlineData("PATCH", "/innovations/11111111-1111-1111-1111-111111111111/submit")]
+    [InlineData("GET", "/innovations/matching")]
+    [InlineData("GET", "/actors/me/industry-affiliations")]
+    [InlineData("PUT", "/actors/me/industry-affiliations")]
+    public async Task Endpoint_WithoutToken_Returns401(string method, string path)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { }) };
+
+        var response = await _factory.CreateClient().SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains("Bearer", response.Headers.WwwAuthenticate.ToString()); // refused before the handler ran
+    }
+}
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/InvalidActorClaimTests.cs` (new)
+
+```csharp
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Innoventity.API.Tests.Integration.Features.Innovations;
+
+/// <summary>
+/// A correctly signed token whose actorId claim is missing or is not a GUID identifies nobody,
+/// so the endpoints that write innovations must refuse it.
+/// </summary>
+public class InvalidActorClaimTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public InvalidActorClaimTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory;
+    }
+
+    private string SignToken(string? actorId)
+    {
+        var configuration = _factory.Services.GetRequiredService<IConfiguration>();
+        var claims = new List<Claim> { new("actorType", "IdeaGenerator") };
+        if (actorId != null)
+        {
+            claims.Add(new Claim("actorId", actorId));
+        }
+
+        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            issuer: configuration["Jwt:Issuer"],
+            audience: configuration["Jwt:Audience"],
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(5),
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["Jwt:SigningKey"]!)),
+                SecurityAlgorithms.HmacSha256)));
+    }
+
+    [Theory]
+    [InlineData("POST", "/innovations", null)]
+    [InlineData("POST", "/innovations", "not-a-guid")]
+    [InlineData("PUT", "/innovations/11111111-1111-1111-1111-111111111111", null)]
+    [InlineData("PUT", "/innovations/11111111-1111-1111-1111-111111111111", "not-a-guid")]
+    [InlineData("PATCH", "/innovations/11111111-1111-1111-1111-111111111111/submit", null)]
+    [InlineData("PATCH", "/innovations/11111111-1111-1111-1111-111111111111/submit", "not-a-guid")]
+    public async Task UnusableActorIdClaim_Returns401(string method, string path, string? actorId)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = JsonContent.Create(new
+            {
+                title = "T", productType = "P", researchCategory = "Management", researchBackground = "B",
+                hasIPR = false, hasRightToUse = true
+            })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", SignToken(actorId));
+
+        var response = await _factory.CreateClient().SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Unauthorized", problem.GetProperty("title").GetString());
+        Assert.Equal("Invalid actor ID in authentication token.", problem.GetProperty("detail").GetString());
+    }
+}
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/CreateInnovationTests.cs` (modify)
+
+**Before** (line 381):
+
+```csharp
+        var problemDetails = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var detail = problemDetails.GetProperty("detail").GetString();
+```
+
+**After**:
+
+```csharp
+        var problemDetails = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problemDetails.GetProperty("title").GetString());
+        var detail = problemDetails.GetProperty("detail").GetString();
+```
+
+**Before** (line 334):
+
+```csharp
+    }
+
+    /// <summary>
+    /// T005 Test 2: Unauthenticated request returns 401 Unauthorized.
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>Every request field ends up in its own property, and IPR becomes a readable status.</summary>
+    [Fact]
+    public async Task CreateInnovation_StoresEveryField()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var saved = await CreateAndReload(token, new
+        {
+            title = "T", productType = "PT", researchCategory = "naturalscience", researchBackground = "RB",
+            hasIPR = true, hasRightToUse = true,
+            productDescription = "PD", technologyDescription = "TD", productAdvantages = "PA",
+            developmentPhase = "DPh", developmentProcess = "DPr", targetBeneficiaries = "TB",
+            productKeywords = "PK", advantageKeywords = "AK",
+            targetMarket = "TM", targetCustomerBase = "TCB", targetCustomerType = "B2G",
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m,
+            partnersNeeded = new[] { "RD", "Investor" }
+        });
+
+        Assert.Equal(("T", "PT", ResearchCategory.NaturalScience, "RB", "Patent Pending"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("PD", "TD", "PA", "DPh", "DPr", "TB", "PK", "AK"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("TM", "TCB", "B2G", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD,Investor", saved.CollaborationRequirement.PartnersNeeded);
+        Assert.NotEqual(Guid.Empty, saved.IdeaToken);
+        Assert.Null(saved.SubmittedAt);
+    }
+
+    /// <summary>A draft may leave out everything optional; it is stored blank, never as null or a guess.</summary>
+    [Fact]
+    public async Task CreateInnovation_OmittedOptionalFields_AreStoredBlank()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var saved = await CreateAndReload(token, new
+        {
+            title = "T", productType = "PT", researchCategory = "Management", researchBackground = "RB",
+            hasIPR = false, hasRightToUse = true, partnersNeeded = Array.Empty<string>()
+        });
+
+        Assert.Equal("None", saved.IdeaSummary.IprStatus);
+        Assert.All(
+            new[]
+            {
+                saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+                saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+                saved.Product.ProductKeywords, saved.Product.AdvantageKeywords,
+                saved.Market.TargetMarket, saved.Market.TargetCustomerBase
+            },
+            value => Assert.Equal(string.Empty, value));
+        Assert.Equal("B2B", saved.Market.TargetCustomerType);
+        Assert.Null(saved.Market.RelevantMarketSize);
+        Assert.Null(saved.CollaborationRequirement.PartnersNeeded);
+        Assert.Empty(saved.TargetSubsectors);
+    }
+
+    [Fact]
+    public async Task CreateInnovation_UnknownResearchCategory_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(new
+        {
+            title = "T", productType = "PT", researchCategory = "Astrology", researchBackground = "RB",
+            hasIPR = false, hasRightToUse = true
+        }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Must be one of: Management, Engineering, NaturalScience",
+            problem.GetProperty("errors").GetProperty("researchCategory")[0].GetString());
+    }
+
+    /// <summary>A token outlives its account: once the actor is gone, the token no longer authorizes anything.</summary>
+    [Fact]
+    public async Task CreateInnovation_ActorNoLongerExists_Returns401()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.Actors.Remove(await context.Actors.SingleAsync(a => a.Id == _ideaGeneratorId));
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(new
+        {
+            title = "T", productType = "PT", researchCategory = "Management", researchBackground = "RB",
+            hasIPR = false, hasRightToUse = true
+        }), token);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Unauthorized", problem.GetProperty("title").GetString());
+        Assert.Equal("Actor not found.", problem.GetProperty("detail").GetString());
+    }
+
+    private async Task<Innovation> CreateAndReload(string token, object body)
+    {
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(body), token);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("innovationId").GetGuid();
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Innovations.Include(i => i.TargetSubsectors).AsNoTracking().SingleAsync(i => i.Id == id);
+    }
+
+    /// <summary>
+    /// T005 Test 2: Unauthenticated request returns 401 Unauthorized.
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/UpdateInnovationTests.cs` (modify)
+
+**Before** (line 460):
+
+```csharp
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+```
+
+**After**:
+
+```csharp
+    }
+
+    private async Task<Innovation> PutAndReload(object body)
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}", JsonContent.Create(body), token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Innovations.AsNoTracking().SingleAsync(i => i.Id == _draftInnovationId);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_StoresEveryField()
+    {
+        var saved = await PutAndReload(new
+        {
+            title = "T", productType = "PT", researchCategory = "management", researchBackground = "RB",
+            hasIPR = false,
+            productDescription = "PD", technologyDescription = "TD", productAdvantages = "PA",
+            developmentPhase = "DPh", developmentProcess = "DPr", targetBeneficiaries = "TB",
+            productKeywords = "PK", advantageKeywords = "AK",
+            targetMarket = "TM", targetCustomerBase = "TCB", targetCustomerType = "B2G",
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m,
+            partnersNeeded = new[] { "RD", "Investor" }
+        });
+
+        Assert.Equal(("T", "PT", ResearchCategory.Management, "RB", "None"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("PD", "TD", "PA", "DPh", "DPr", "TB", "PK", "AK"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("TM", "TCB", "B2G", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD,Investor", saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    /// <summary>Partial update: an omitted field means "no change", for every field.</summary>
+    [Fact]
+    public async Task UpdateInnovation_OmittedFields_KeepTheirValues()
+    {
+        await PutAndReload(new
+        {
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m, partnersNeeded = new[] { "RD" }
+        });
+
+        var saved = await PutAndReload(new { });
+
+        Assert.Equal(("Original Draft Title", "Energy Storage Device", ResearchCategory.Engineering,
+                "Original research background", "Patent Pending"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("Original product description",
+                "Advanced battery technology with enhanced energy storage capabilities",
+                "Energy efficient", "Prototype", "In-house R&D",
+                "Electric vehicle manufacturers and energy storage providers",
+                "battery, energy", "efficient, sustainable"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("EV manufacturers", "Corporate", "B2B", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD", saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_IprAndPartners_CanBeSetAndCleared()
+    {
+        await PutAndReload(new { hasIPR = false, partnersNeeded = new[] { "RD" } });
+
+        var saved = await PutAndReload(new { hasIPR = true, partnersNeeded = Array.Empty<string>() });
+
+        Assert.Equal("Patent Pending", saved.IdeaSummary.IprStatus);
+        Assert.Null(saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_UnknownResearchCategory_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { researchCategory = "Astrology" }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Must be one of: Management, Engineering, NaturalScience",
+            problem.GetProperty("errors").GetProperty("researchCategory")[0].GetString());
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+```
+
+**Before** (line 349):
+
+```csharp
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+```
+
+**After**:
+
+```csharp
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Equal($"Innovation with ID {nonExistentId} not found.", problem.GetProperty("detail").GetString());
+    }
+```
+
+**Before** (line 323):
+
+```csharp
+        var content = await response.Content.ReadAsStringAsync();
+        Assert.Contains("published", content, StringComparison.OrdinalIgnoreCase);
+```
+
+**After**:
+
+```csharp
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Conflict", problem.GetProperty("title").GetString());
+        Assert.Equal("Only draft innovations can be edited. Published innovations cannot be modified.", problem.GetProperty("detail").GetString());
+```
+
+**Before** (line 296):
+
+```csharp
+        var content = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Only the innovation owner can update this innovation", content, StringComparison.OrdinalIgnoreCase);
+```
+
+**After**:
+
+```csharp
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal("Only the innovation owner can update this innovation.", problem.GetProperty("detail").GetString());
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/SubmitInnovationTests.cs` (modify)
+
+**Before** (line 447):
+
+```csharp
+        var content = await response.Content.ReadAsStringAsync();
+        Assert.Contains("owner", content, StringComparison.OrdinalIgnoreCase);
+```
+
+**After**:
+
+```csharp
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal("Only the innovation owner can submit this innovation for publication.", problem.GetProperty("detail").GetString());
+```
+
+**Before** (line 429):
+
+```csharp
+        var content = await response.Content.ReadAsStringAsync();
+        Assert.Contains("already published", content, StringComparison.OrdinalIgnoreCase);
+```
+
+**After**:
+
+```csharp
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Conflict", problem.GetProperty("title").GetString());
+        Assert.Equal("Innovation is already published. Published innovations cannot be submitted again.", problem.GetProperty("detail").GetString());
+```
+
+**Before** (line 343):
+
+```csharp
+    }
+
+    [Fact]
+    public async Task SubmitInnovation_PlaceholderTitleOnly_Returns400AndMatchesIsReadyForSubmission()
+```
+
+**After**:
+
+```csharp
+    }
+
+    private async Task<HttpResponseMessage> EditCompleteDraftThenSubmit(string editJson)
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var edit = await _client.PutWithAuthAsync($"/innovations/{_completeInnovationId}",
+            new StringContent(editJson, System.Text.Encoding.UTF8, "application/json"), token);
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+
+        return await _client.PatchWithAuthAsync(
+            $"/innovations/{_completeInnovationId}/submit", new StringContent(string.Empty), token);
+    }
+
+    /// <summary>Each completeness rule, broken alone, blocks publication and reports only its own message.</summary>
+    [Theory]
+    [InlineData("""{"title":" "}""", "ideaSummary.Title", "Title is required")]
+    [InlineData("""{"title":"An UNTITLED idea"}""", "ideaSummary.Title", "Title must not be a placeholder")]
+    [InlineData("""{"title":"todo: name it"}""", "ideaSummary.Title", "Title must not be a placeholder")]
+    [InlineData("""{"productType":""}""", "ideaSummary.ProductType", "Product type is required")]
+    [InlineData("""{"researchBackground":""}""", "ideaSummary.ResearchBackground", "Research background is required")]
+    [InlineData("""{"researchBackground":"1234567890123456789012345678901234567890123456789"}""", "ideaSummary.ResearchBackground", "Research background must be at least 50 characters")]
+    [InlineData("""{"productDescription":""}""", "product.ProductDescription", "Product description is required")]
+    [InlineData("""{"technologyDescription":""}""", "product.TechnologyDescription", "Technology description is required")]
+    [InlineData("""{"targetBeneficiaries":""}""", "product.TargetBeneficiaries", "Target beneficiaries are required")]
+    [InlineData("""{"relevantMarketSize":0}""", "market.RelevantMarketSize", "Relevant market size must be greater than zero")]
+    [InlineData("""{"potentialMarketSize":0}""", "market.PotentialMarketSize", "Potential market size must be greater than zero")]
+    [InlineData("""{"targetSubsectorIds":[]}""", "market.TargetSubsectors", "At least one target industry is required")]
+    [InlineData("""{"partnersNeeded":[]}""", "collaborationRequirement.PartnersNeeded", "At least one partner type is required (RD, Manufacturing, SalesMarketing, or Investor)")]
+    public async Task SubmitInnovation_OneRuleBroken_Returns400WithOnlyThatMessage(string editJson, string field, string message)
+    {
+        var response = await EditCompleteDraftThenSubmit(editJson);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Validation Failed", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "Innovation is incomplete. Please address all validation errors before submitting.",
+            problem.GetProperty("detail").GetString());
+        var error = Assert.Single(problem.GetProperty("errors").EnumerateObject());
+        Assert.Equal(field, error.Name);
+        Assert.Equal(message, Assert.Single(error.Value.EnumerateArray()).GetString());
+
+        using var scope = _factory.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+            .Innovations.SingleAsync(i => i.Id == _completeInnovationId);
+        Assert.Equal(InnovationStatus.Draft, stored.Status);
+    }
+
+    [Fact]
+    public async Task SubmitInnovation_ResearchBackgroundOfExactly50Characters_IsAccepted()
+    {
+        var response = await EditCompleteDraftThenSubmit(
+            """{"researchBackground":"12345678901234567890123456789012345678901234567890"}""");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitInnovation_UnknownId_Returns404()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var id = Guid.NewGuid();
+
+        var response = await _client.PatchWithAuthAsync($"/innovations/{id}/submit", new StringContent(string.Empty), token);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Equal($"Innovation with ID {id} not found.", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task SubmitInnovation_PlaceholderTitleOnly_Returns400AndMatchesIsReadyForSubmission()
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/GetInnovationTests.cs` (modify)
+
+**Before** (line 202):
+
+```csharp
+        Assert.Equal("Published", innovation.GetProperty("status").GetString());
+
+        var target = Assert.Single(innovation.GetProperty("targetSubsectors").EnumerateArray());
+```
+
+**After**:
+
+```csharp
+        Assert.Equal("Published", innovation.GetProperty("status").GetString());
+
+        // The edit form is prefilled from this body, so a field that goes missing here is lost on the next save.
+        Assert.Equal(_testInnovationId, innovation.GetProperty("id").GetGuid());
+        Assert.Equal(_testActorId, innovation.GetProperty("ownerId").GetGuid());
+        Assert.Equal("Sarah Chen", innovation.GetProperty("owner").GetProperty("displayName").GetString());
+        Assert.Equal("IdeaGenerator", innovation.GetProperty("owner").GetProperty("actorType").GetString());
+        Assert.Equal("RD,Manufacturing",
+            innovation.GetProperty("collaborationRequirement").GetProperty("partnersNeeded").GetString());
+        Assert.Equal("B2B", innovation.GetProperty("market").GetProperty("targetCustomerType").GetString());
+        Assert.StartsWith("Next-generation battery",
+            innovation.GetProperty("product").GetProperty("productDescription").GetString());
+
+        var target = Assert.Single(innovation.GetProperty("targetSubsectors").EnumerateArray());
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Innovations/ListInnovationsTests.cs` (modify)
+
+**Before** (line 593):
+
+```csharp
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+```
+
+**After**:
+
+```csharp
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "Only Manufacturing, Sales & Marketing, and R&D actors can view matching innovations.",
+            problem.GetProperty("detail").GetString());
+    }
+```
+
+**Before** (line 542):
+
+```csharp
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+```
+
+**After**:
+
+```csharp
+    }
+
+    /// <summary>An unrecognised category is ignored, and a recognised one matches in any letter case.</summary>
+    [Theory]
+    [InlineData("naturalscience", 1)]
+    [InlineData("NoSuchCategory", 3)]
+    public async Task ListInnovations_ResearchCategory_IgnoresCaseAndUnknownValues(string category, int expectedCount)
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?researchCategory={category}", token);
+
+        var list = await response.Content.ReadFromJsonAsync<ListInnovationsResponse>();
+        Assert.Equal(expectedCount, list!.TotalCount);
+    }
+
+    [Fact]
+    public async Task ListMatchingInnovations_ReturnsOnlyPublished_WithEveryField()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var leaf = await context.IndustrySubsectors.SingleAsync(s => s.Id == SubB1Id);
+            var draft = await context.Innovations.SingleAsync(i => i.Id == _draftInnovationId);
+            draft.TargetSubsectors.Add(leaf);
+            var actor = await context.Actors.SingleAsync(a => a.Id == _manufacturingActorId);
+            actor.AffiliatedSubsectors.Add(leaf);
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations/matching", token);
+
+        var match = Assert.Single((await response.Content.ReadFromJsonAsync<List<MatchingInnovationResponse>>())!);
+        Assert.Equal(_innovation1Id, match.InnovationId);
+        Assert.Equal("Quantum Battery Prototype", match.Title);
+        Assert.Equal("Energy Storage Device", match.ProductType);
+        Assert.Equal(["Test Sub A1", "Test Sub B1"], match.TargetSubsectors.Order());
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+```
+
+**File**: `tests/Innoventity.API.Tests/Integration/Features/Actors/IndustryAffiliationsTests.cs` (modify)
+
+**Before** (line 297):
+
+```csharp
+            token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+```
+
+**After**:
+
+```csharp
+            token);
+
+        await AssertForbiddenAsync(response);
+    }
+
+    private static async Task AssertForbiddenAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "Only Manufacturing, Sales & Marketing, and R&D actors may declare industry affiliations.",
+            problem.GetProperty("detail").GetString());
+    }
+```
+
+**Before** (line 284):
+
+```csharp
+        var response = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+```
+
+**After**:
+
+```csharp
+        var response = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+
+        await AssertForbiddenAsync(response);
+    }
+```
+
+**Before** (line 226):
+
+```csharp
+            "/actors/me/industry-affiliations", JsonContent.Create(new { }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+```
+
+**After**:
+
+```csharp
+            "/actors/me/industry-affiliations", JsonContent.Create(new { }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "subsectorIds is required; send an empty list to remove every affiliation.",
+            problem.GetProperty("errors").GetProperty("subsectorIds")[0].GetString());
+    }
+```
+
+**Verification**: `dotnet test` passes in full. Then run `dotnet stryker` in `src/Innoventity.API`; every 007 file scores 80% or more. Measured while preparing this blueprint: `CreateInnovation` 97%, `UpdateInnovation` 100%, `SubmitInnovation` 94%, `GetInnovation` 90%, `ListInnovations` 96%, `ListMatchingInnovations` 93%, `IndustryAffiliations` 100%, `GetIndustries` 100%, `SubsectorLookup` 89%, `TaxonomyNode` 100%. The four entity files and `IdeaSummaryResponse` hold no logic to mutate. In `SubmitInnovation`, all eight survivors are harmless: seven sit on an `if` with an empty body, and one is a length check in the handler, which only words the error because the entity makes the decision. Expect a long run: these files alone took 40 minutes.
+
+---
+
+### T058: Add Playwright tests for the taxonomy journeys
+
+**Requirements**: plan.md testing; Constitution §5
+
+**Dependencies**: T050, T051, T052, T053
+
+The tests create their accounts and background data through the API and do everything else in the browser, starting from the navigation. They cover drill-down, search, publishing, filtering by branch and leaf, affiliations and matching.
+
+**File**: `src/Innoventity.Client/e2e/industry-taxonomy.spec.ts` (new)
+
+```typescript
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+
+/**
+ * Industry taxonomy journeys (007-industry-taxonomy US1-US4), driven through the UI.
+ *
+ * Accounts and background data are created through the API; everything a user does with the
+ * taxonomy (drill-down, search, filter, affiliate, match) happens in the browser, starting
+ * from the main navigation. Needs the API on :5073 with the seeded taxonomy, like journey-1.
+ */
+
+const API_BASE_URL = 'http://localhost:5073';
+const PASSWORD = 'Test123!@#E2E';
+const SEMICONDUCTORS_ID = 'IND04-SS01-SC02-SB03';
+
+type ActorType = 'IdeaGenerator' | 'RD' | 'Manufacturing';
+
+const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
+  IdeaGenerator: 'Idea Generator',
+  RD: 'R&D Organization',
+  Manufacturing: 'Manufacturing'
+};
+
+const unique = () => `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+
+async function createActiveAccount(request: APIRequestContext, actorType: ActorType): Promise<string> {
+  const email = `e2e-taxonomy-${unique()}@innoventity.dev`;
+  const registered = await request.post(`${API_BASE_URL}/auth/register`, {
+    data: { email, firstName: 'Taxonomy', lastName: 'Tester', actorType, password: PASSWORD }
+  });
+  expect(registered.status(), await registered.text()).toBe(201);
+
+  const { activationToken } = await registered.json();
+  const activated = await request.post(`${API_BASE_URL}/auth/activate`, { data: { email, token: activationToken } });
+  expect(activated.status(), await activated.text()).toBe(200);
+  return email;
+}
+
+/** Publishes an innovation that targets Semiconductors, and returns its unique title. */
+async function publishSemiconductorInnovation(request: APIRequestContext): Promise<string> {
+  const email = await createActiveAccount(request, 'IdeaGenerator');
+  const login = await request.post(`${API_BASE_URL}/auth/login`, {
+    data: { email, actorType: 'IdeaGenerator', password: PASSWORD }
+  });
+  const headers = { Authorization: `Bearer ${(await login.json()).accessToken}` };
+  const title = `Chip Cooler ${unique()}`;
+
+  const created = await request.post(`${API_BASE_URL}/innovations`, {
+    headers,
+    data: {
+      title,
+      productType: 'Component',
+      researchCategory: 'Engineering',
+      researchBackground: 'Micro-channel cooling that keeps dense chips below their thermal limit.',
+      hasIPR: false,
+      hasRightToUse: true,
+      productDescription: 'A cooling layer',
+      technologyDescription: 'Etched micro-channels',
+      targetBeneficiaries: 'Chip makers',
+      relevantMarketSize: 1000,
+      potentialMarketSize: 5000,
+      targetSubsectorIds: [SEMICONDUCTORS_ID],
+      partnersNeeded: ['RD']
+    }
+  });
+  expect(created.status(), await created.text()).toBe(201);
+
+  const { innovationId } = await created.json();
+  const submitted = await request.patch(`${API_BASE_URL}/innovations/${innovationId}/submit`, { headers });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+  return title;
+}
+
+async function signIn(page: Page, email: string, actorType: ActorType): Promise<void> {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Actor Type').click();
+  await page.getByRole('option', { name: ACTOR_TYPE_LABELS[actorType] }).click();
+  await page.getByRole('button', { name: 'Log In' }).click();
+  await expect(page).toHaveURL(/\/innovations$/);
+}
+
+const mainNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Main' });
+const picker = (page: Page): Locator => page.locator('app-industry-subsector-picker');
+
+/** Opens the Technology industry and, inside it, the Technology supersector. */
+async function drillIntoTechnology(page: Page): Promise<void> {
+  const panels = picker(page).getByRole('button', { name: 'Technology', exact: true });
+  await panels.first().click();
+  await panels.nth(1).click();
+}
+
+async function searchSubsector(page: Page, term: string): Promise<void> {
+  await picker(page).getByLabel('Search Subsectors by name').fill(term);
+}
+
+test.describe('Industry taxonomy', () => {
+  test('an idea owner targets Subsectors by drill-down and by search, then publishes', async ({ page, request }) => {
+    const title = `Smart Grid ${unique()}`;
+    await signIn(page, await createActiveAccount(request, 'IdeaGenerator'), 'IdeaGenerator');
+
+    await mainNav(page).getByRole('link', { name: 'New Innovation' }).click();
+    await page.getByRole('textbox', { name: 'Title' }).fill(title);
+    await page.getByRole('textbox', { name: 'Product Type' }).fill('Platform');
+    await page.getByRole('textbox', { name: 'Research Background' })
+      .fill('Forecasts demand on local networks and shifts flexible load automatically.');
+    await page.getByRole('textbox', { name: 'Product Description' }).fill('Load-shifting platform');
+    await page.getByRole('textbox', { name: 'Technology Description' }).fill('Forecasting models');
+    await page.getByRole('textbox', { name: 'Target Beneficiaries' }).fill('Network operators');
+    await page.getByLabel('Relevant Market Size (USD)').fill('1000');
+    await page.getByLabel('Potential Market Size (USD)').fill('5000');
+    await page.getByLabel('Partners Needed').click();
+    await page.getByRole('option', { name: 'Manufacturing' }).click();
+    await page.keyboard.press('Escape');
+
+    await test.step('publishing without a target is refused with the reason', async () => {
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.getByRole('button', { name: 'Submit for Publication' }).click();
+      await expect(page.getByRole('alert')).toContainText('At least one target industry is required');
+    });
+
+    await page.getByRole('button', { name: 'Edit Draft' }).click();
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+
+    await test.step('pick by drill-down', async () => {
+      await drillIntoTechnology(page);
+      await picker(page).getByRole('button', { name: 'Software & Computer Services' }).click();
+      await picker(page).getByRole('button', { name: 'Software', exact: true }).click();
+    });
+
+    await test.step('pick from another industry by search', async () => {
+      await searchSubsector(page, 'renewable');
+      await picker(page).getByRole('button', { name: /^Renewable Energy Equipment/ }).click();
+    });
+
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    const targets = page.locator('section.target-industries');
+    await expect(targets).toContainText('Software');
+    await expect(targets).toContainText('Renewable Energy Equipment');
+
+    await page.getByRole('button', { name: 'Submit for Publication' }).click();
+    await expect(page.getByRole('button', { name: 'Submit for Publication' })).toBeHidden();
+    await expect(page.locator('mat-card-subtitle')).toContainText('Published');
+  });
+
+  test('discovery filters by branch and by leaf', async ({ page, request }) => {
+    const title = await publishSemiconductorInnovation(request);
+    await signIn(page, await createActiveAccount(request, 'Manufacturing'), 'Manufacturing');
+    const result = page.locator('mat-card-title', { hasText: title });
+
+    await test.step('a whole industry includes the innovation', async () => {
+      await page.getByRole('button', { name: 'Filter by Industry' }).click();
+      await picker(page).getByRole('button', { name: 'Technology', exact: true }).first().click();
+      await picker(page).getByRole('button', { name: 'Filter by all of "Technology"' }).first().click();
+      await expect(page.getByText('Showing: Technology')).toBeVisible();
+      await expect(result).toBeVisible();
+    });
+
+    await test.step('a sibling leaf excludes it', async () => {
+      await page.getByRole('button', { name: 'Change Filter' }).click();
+      await searchSubsector(page, 'computer hardware');
+      await picker(page).getByRole('button', { name: /^Computer Hardware/ }).click();
+      await expect(page.getByText('Showing: Computer Hardware')).toBeVisible();
+      await expect(result).toBeHidden();
+    });
+
+    await test.step('its own leaf includes it', async () => {
+      await page.getByRole('button', { name: 'Change Filter' }).click();
+      await searchSubsector(page, 'semicond');
+      await picker(page).getByRole('button', { name: /^Semiconductors/ }).click();
+      await expect(page.getByText('Showing: Semiconductors')).toBeVisible();
+      await expect(result).toBeVisible();
+    });
+  });
+
+  test('an R&D partner declares an affiliation and sees the match at once', async ({ page, request }) => {
+    const title = await publishSemiconductorInnovation(request);
+    await signIn(page, await createActiveAccount(request, 'RD'), 'RD');
+
+    await mainNav(page).getByRole('link', { name: 'Matching Innovations' }).click();
+    await page.getByRole('button', { name: 'Declare Affiliations' }).click();
+
+    await searchSubsector(page, 'semicond');
+    await picker(page).getByRole('button', { name: /^Semiconductors/ }).click();
+    await page.getByRole('button', { name: 'Save Affiliations' }).click();
+    await expect(page.getByText('Affiliations saved.')).toBeVisible();
+
+    await mainNav(page).getByRole('link', { name: 'Matching Innovations' }).click();
+    await expect(page.locator('mat-card-title', { hasText: title })).toBeVisible();
+  });
+});
+```
+
+**File**: `src/Innoventity.Client/e2e/README.md` (modify)
+
+**Before** (line 170):
+
+```markdown
+  4. View innovation detail via UI (Angular innovation-detail component)
+
+## Best Practices Followed
+```
+
+**After**:
+
+```markdown
+  4. View innovation detail via UI (Angular innovation-detail component)
+
+### Industry Taxonomy: Targeting, Discovery, Affiliations, Matching
+
+- **File**: `e2e/industry-taxonomy.spec.ts`
+- **Scenarios**:
+  1. An idea owner picks Subsectors by drill-down and by search, then publishes
+  2. Discovery filtered by a whole industry, a sibling leaf, and the exact leaf
+  3. An R&D partner declares an affiliation and sees the matching innovation
+
+## Best Practices Followed
+```
+
+**Verification**: With the API running on port 5073 against a migrated database, `npx playwright test industry-taxonomy journey-1` in `src/Innoventity.Client` passes: three taxonomy tests and three Journey 1 tests. Name the files, because a bare `npm run e2e` also picks up `nightly.spec.ts`, which stops without its production credentials.
+
+---
+
+### Appendix: Final versions of files changed by three or more tasks
+
+Reference copies, identical to applying every block above in order. Nothing here needs applying separately.
+
+**`src/Innoventity.API/Features/Innovations/ListInnovations.cs`** (T033, T053, T059)
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Innoventity.API.Features.Innovations;
+
+/// <summary>
+/// GET /innovations - List published innovations with filtering (Phase 0.6: US4 - Innovation Discovery)
+/// Spec: §US4, §R3.3 (research category); 007-industry-taxonomy FR-005 (taxonomy-node filtering)
+/// </summary>
+public static class ListInnovations
+{
+    /// <summary>
+    /// Register the GET /innovations endpoint
+    /// </summary>
+    public static void MapListInnovations(this WebApplication app)
+    {
+        app.MapGet("/innovations", async (
+            AppDbContext context,
+            [FromQuery] string? taxonomyNodeId,
+            [FromQuery] string? researchCategory,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20) =>
+        {
+            // The contract gives both parameters a minimum of 1 (contracts/industry-taxonomy.openapi.yaml)
+            var pagingErrors = new Dictionary<string, string[]>();
+            if (page < 1)
+            {
+                pagingErrors["page"] = ["page must be 1 or greater."];
+            }
+            if (pageSize < 1)
+            {
+                pagingErrors["pageSize"] = ["pageSize must be 1 or greater."];
+            }
+            if (pagingErrors.Count > 0)
+            {
+                return Results.ValidationProblem(pagingErrors);
+            }
+
+            // Start with base query: only Published innovations (not Drafts)
+            // Spec §US4 Scenario 2: "returns all published innovations (not drafts)"
+            var query = context.Innovations
+                .Include(i => i.Owner)
+                .Include(i => i.TargetSubsectors)
+                .Where(i => i.Status == InnovationStatus.Published)
+                .AsQueryable();
+
+            // Filter by a taxonomy node at any level: a leaf matches exactly, a branch matches every
+            // Subsector beneath it (FR-005). Node IDs are unique across levels, so at most one of
+            // these comparisons can hold; an unknown ID simply matches nothing.
+            if (!string.IsNullOrWhiteSpace(taxonomyNodeId))
+            {
+                query = query.Where(i => i.TargetSubsectors.Any(s =>
+                    s.Id == taxonomyNodeId ||
+                    s.SectorId == taxonomyNodeId ||
+                    s.Sector!.SuperSectorId == taxonomyNodeId ||
+                    s.Sector!.SuperSector!.IndustryId == taxonomyNodeId));
+            }
+
+            // Filter by research category if provided
+            // Spec §US4 Scenario 3: "researchCategory=Engineering, returns only Engineering category innovations"
+            if (!string.IsNullOrWhiteSpace(researchCategory))
+            {
+                if (Enum.TryParse<ResearchCategory>(researchCategory, ignoreCase: true, out var category))
+                {
+                    query = query.Where(i => i.IdeaSummary.ResearchCategory == category);
+                }
+            }
+
+            // Get total count before pagination
+            var totalCount = await query.CountAsync();
+
+            // Apply pagination
+            // Spec §US4 API Contract: page and pageSize parameters
+            var skip = (page - 1) * pageSize;
+            var innovations = await query
+                .OrderByDescending(i => i.SubmittedAt) // Most recent first
+                .ThenBy(i => i.Id) // Unique tie-breaker: no innovation is repeated or skipped between pages (SC-002)
+                .Skip(skip)
+                .Take(pageSize)
+                .ToListAsync();
+
+            // Map to response DTOs
+            var items = innovations.Select(i => new InnovationListItem
+            {
+                InnovationId = i.Id,
+                IdeaSummary = IdeaSummaryResponse.From(i.IdeaSummary),
+                Status = i.Status.ToString(),
+                SubmittedAt = i.SubmittedAt,
+                Owner = new OwnerInfo
+                {
+                    ActorId = i.OwnerId,
+                    FirstName = i.Owner!.FirstName,
+                    LastName = i.Owner!.LastName,
+                    DisplayName = i.Owner!.DisplayName
+                },
+                TargetSubsectors = i.TargetSubsectors.Select(s => s.Name).ToList(),
+                PartnersNeeded = (i.CollaborationRequirement.PartnersNeeded ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .ToList()
+            }).ToList();
+
+            // Return paginated results with metadata
+            // Spec §US4 API Contract response format
+            return Results.Ok(new ListInnovationsResponse
+            {
+                Items = items,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize
+            });
+        })
+        .RequireAuthorization() // Spec §US4 Scenario 4: "Unauthenticated request returns 401 Unauthorized"
+        .WithName("ListInnovations")
+        .WithTags("Innovations")
+        .WithOpenApi()
+        .Produces<ListInnovationsResponse>(StatusCodes.Status200OK)
+        .ProducesValidationProblem()
+        .ProducesProblem(StatusCodes.Status401Unauthorized);
+    }
+}
+
+/// <summary>
+/// Response DTO for listing innovations (Spec §US4 API Contract)
+/// </summary>
+public record ListInnovationsResponse
+{
+    /// <summary>
+    /// List of innovations matching filter criteria
+    /// </summary>
+    public required List<InnovationListItem> Items { get; init; }
+
+    /// <summary>
+    /// Total count of innovations matching filter (before pagination)
+    /// </summary>
+    public required int TotalCount { get; init; }
+
+    /// <summary>
+    /// Current page number (1-based)
+    /// </summary>
+    public required int Page { get; init; }
+
+    /// <summary>
+    /// Page size
+    /// </summary>
+    public required int PageSize { get; init; }
+}
+
+/// <summary>
+/// Innovation list item DTO (Spec §US4 API Contract)
+/// </summary>
+public record InnovationListItem
+{
+    /// <summary>
+    /// Innovation ID
+    /// </summary>
+    public required Guid InnovationId { get; init; }
+
+    /// <summary>
+    /// Title, product type and research category
+    /// </summary>
+    public required IdeaSummaryResponse IdeaSummary { get; init; }
+
+    /// <summary>
+    /// Innovation status (should be "Published" for discovery)
+    /// </summary>
+    public required string Status { get; init; }
+
+    /// <summary>
+    /// Submission timestamp
+    /// </summary>
+    public required DateTimeOffset? SubmittedAt { get; init; }
+
+    /// <summary>
+    /// Innovation owner information
+    /// </summary>
+    public required OwnerInfo Owner { get; init; }
+
+    /// <summary>
+    /// Names of the targeted leaf Subsectors
+    /// </summary>
+    public required List<string> TargetSubsectors { get; init; }
+
+    /// <summary>
+    /// Partners needed (actor types)
+    /// </summary>
+    public required List<string> PartnersNeeded { get; init; }
+}
+
+/// <summary>
+/// Owner information DTO
+/// </summary>
+public record OwnerInfo
+{
+    /// <summary>
+    /// Actor ID
+    /// </summary>
+    public required Guid ActorId { get; init; }
+
+    /// <summary>
+    /// First name
+    /// </summary>
+    public required string FirstName { get; init; }
+
+    /// <summary>
+    /// Last name
+    /// </summary>
+    public required string LastName { get; init; }
+
+    /// <summary>
+    /// Display name
+    /// </summary>
+    public required string DisplayName { get; init; }
+}
+```
+
+**`src/Innoventity.API/Infrastructure/Persistence/AppDbContext.cs`** (T014, T019, T054, T055)
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+
+namespace Innoventity.API.Infrastructure.Persistence;
+
+public class AppDbContext : DbContext
+{
+    public AppDbContext(DbContextOptions<AppDbContext> options)
+        : base(options)
+    {
+        // Leave EF's own "association has been severed" check until SaveChanges, so that deleting a
+        // taxonomy node that is in use always fails with the domain model's message (FR-009).
+        ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges;
+    }
+
+    /// <summary>
+    /// Actors (users) registered in the platform
+    /// </summary>
+    public DbSet<Actor> Actors => Set<Actor>();
+
+    /// <summary>
+    /// Innovations submitted by IdeaGenerators (Phase 0: read-only, future phases: full CRUD)
+    /// </summary>
+    public DbSet<Innovation> Innovations => Set<Innovation>();
+
+    /// <summary>
+    /// Root nodes of the 4-level industry taxonomy (007-industry-taxonomy)
+    /// </summary>
+    public DbSet<Industry> Industries => Set<Industry>();
+
+    /// <summary>Second taxonomy level</summary>
+    public DbSet<IndustrySuperSector> IndustrySuperSectors => Set<IndustrySuperSector>();
+
+    /// <summary>Third taxonomy level</summary>
+    public DbSet<IndustrySector> IndustrySectors => Set<IndustrySector>();
+
+    /// <summary>Leaf taxonomy level: what Innovations target and partner Actors affiliate with</summary>
+    public DbSet<IndustrySubsector> IndustrySubsectors => Set<IndustrySubsector>();
+
+    /// <summary>
+    /// Formal responses (typed partnership proposals) submitted by actors for innovations.
+    /// TPH hierarchy: Manufacturing / SalesMarketing / ResearchDevelopment / Investor (Spec 005).
+    /// </summary>
+    public DbSet<FormalResponse> FormalResponses => Set<FormalResponse>();
+
+    /// <summary>
+    /// Reads from the database whether a taxonomy node, at any level, is in use (FR-009).
+    /// </summary>
+    public async Task<TaxonomyNodeUsage> GetTaxonomyNodeUsageAsync(
+        string nodeId, CancellationToken cancellationToken = default) =>
+        new(nodeId, await ReferencedSubsectorsIn(nodeId).AnyAsync(cancellationToken));
+
+    /// <summary>Every save passes through here or the async overload, so no caller can delete a node in use.</summary>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        foreach (var node in TaxonomyNodesToDelete())
+        {
+            node.EnsureDeletable(new TaxonomyNodeUsage(node.Id, ReferencedSubsectorsIn(node.Id).Any()));
+        }
+
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        foreach (var node in TaxonomyNodesToDelete())
+        {
+            node.EnsureDeletable(await GetTaxonomyNodeUsageAsync(node.Id, cancellationToken));
+        }
+
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private List<TaxonomyNode> TaxonomyNodesToDelete() =>
+        ChangeTracker.Entries<TaxonomyNode>()
+            .Where(entry => entry.State == EntityState.Deleted)
+            .Select(entry => entry.Entity)
+            .ToList();
+
+    /// <summary>Subsectors at or below the node that an Innovation targets or an Actor is affiliated with.</summary>
+    private IQueryable<IndustrySubsector> ReferencedSubsectorsIn(string nodeId) =>
+        IndustrySubsectors
+            .Where(s =>
+                s.Id == nodeId ||
+                s.SectorId == nodeId ||
+                s.Sector!.SuperSectorId == nodeId ||
+                s.Sector!.SuperSector!.IndustryId == nodeId)
+            .Where(s => s.TargetingInnovations.Any() || s.AffiliatedActors.Any());
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Configure Actor entity
+        modelBuilder.Entity<Actor>(entity =>
+        {
+            // R1.3: Email must be unique per ActorType
+            entity.HasIndex(a => new { a.Email, a.ActorType })
+                  .IsUnique()
+                  .HasDatabaseName("IX_Actor_Email_ActorType");
+
+            // Configure string lengths and required fields
+            entity.Property(a => a.Email)
+                  .IsRequired()
+                  .HasMaxLength(255);
+
+            // R1.4: FirstName/LastName (replacing FullName)
+            entity.Property(a => a.FirstName)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(a => a.LastName)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            // Password security (R8.4, R8.5)
+            entity.Property(a => a.PasswordHash)
+                  .IsRequired()
+                  .HasMaxLength(60); // BCrypt hash length
+
+            entity.Property(a => a.PasswordSalt)
+                  .IsRequired()
+                  .HasMaxLength(44); // Base64 encoded 32-byte salt
+
+            // Phone (optional, separate from address)
+            entity.Property(a => a.Phone)
+                  .HasMaxLength(20);
+
+            // R1.5: Configure Address as owned entity
+            entity.OwnsOne(a => a.ContactAddress, address =>
+            {
+                address.Property(ad => ad.Address1)
+                       .HasColumnName("ContactAddress_Address1")
+                       .IsRequired()
+                       .HasMaxLength(100);
+
+                address.Property(ad => ad.Address2)
+                       .HasColumnName("ContactAddress_Address2")
+                       .HasMaxLength(100);
+
+                address.Property(ad => ad.City)
+                       .HasColumnName("ContactAddress_City")
+                       .IsRequired()
+                       .HasMaxLength(50);
+
+                address.Property(ad => ad.PostCode)
+                       .HasColumnName("ContactAddress_PostCode")
+                       .IsRequired()
+                       .HasMaxLength(20);
+
+                address.Property(ad => ad.CountryCode)
+                       .HasColumnName("ContactAddress_CountryCode")
+                       .IsRequired()
+                       .HasMaxLength(2)
+                       .IsFixedLength();
+            });
+
+            entity.Property(a => a.ActivationToken)
+                  .HasMaxLength(64);
+
+            entity.Property(a => a.ActorType)
+                  .IsRequired()
+                  .HasConversion<string>();
+
+            entity.Property(a => a.AccountStatus)
+                  .IsRequired()
+                  .HasConversion<string>();
+
+            // Set default values for timestamps
+            entity.Property(a => a.CreatedAt)
+                  .HasDefaultValueSql("GETUTCDATE()");
+
+            entity.Property(a => a.UpdatedAt)
+                  .HasDefaultValueSql("GETUTCDATE()");
+
+            // Computed properties are not stored (DisplayName, SortableName)
+            entity.Ignore(a => a.DisplayName);
+            entity.Ignore(a => a.SortableName);
+        });
+
+        // Configure Innovation entity
+        modelBuilder.Entity<Innovation>(entity =>
+        {
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Status)
+                  .IsRequired()
+                  .HasConversion<string>();
+
+            entity.Property(i => i.CreatedAt)
+                  .HasDefaultValueSql("GETUTCDATE()");
+
+            entity.Property(i => i.PartnerSelectionCompletedOn)
+                  .IsRequired(false);
+
+            entity.Property(i => i.SelectedByActorId)
+                  .IsRequired(false);
+
+            // Configure relationship with Actor (Owner)
+            entity.HasOne(i => i.Owner)
+                  .WithMany()
+                  .HasForeignKey(i => i.OwnerId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            
+            entity.OwnsOne(i => i.IdeaSummary, ideaSummary =>
+            {
+                  ideaSummary.Property(s=> s.Title)
+                  .HasColumnName("Title")
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+                  ideaSummary.Property(s => s.ProductType)
+                  .HasColumnName("ProductType")
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+                  ideaSummary.Property(s => s.ResearchCategory)
+                  .HasColumnName("ResearchCategory")
+                  .IsRequired()
+                  .HasConversion<string>();
+
+                  ideaSummary.Property(s => s.IprStatus)
+                  .HasColumnName("IprStatus")
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+                  ideaSummary.Property(s => s.ResearchBackground)
+                  .HasColumnName("ResearchBackground")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+            });
+
+            entity.OwnsOne(i => i.Product, product =>
+            {
+                  product.Property(p => p.ProductDescription)
+                  .HasColumnName("ProductDescription")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+
+                  product.Property(p => p.TechnologyDescription)
+                  .HasColumnName("TechnologyDescription")
+                  .IsRequired()
+                  .HasMaxLength(5000);
+
+                  product.Property(p => p.TargetBeneficiaries)
+                  .HasColumnName("TargetBeneficiaries")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+
+                  product.Property(p => p.ProductAdvantages)
+                  .HasColumnName("ProductAdvantages")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+
+                  product.Property(p => p.DevelopmentPhase)
+                  .HasColumnName("DevelopmentPhase")
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+                  product.Property(p => p.DevelopmentProcess)
+                  .HasColumnName("DevelopmentProcess")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+
+                  product.Property(p => p.ProductKeywords)
+                  .HasColumnName("ProductKeywords")
+                  .IsRequired()
+                  .HasMaxLength(500);
+
+                  product.Property(p => p.AdvantageKeywords)
+                  .HasColumnName("AdvantageKeywords")
+                  .IsRequired()
+                  .HasMaxLength(500);
+            });
+
+            entity.OwnsOne(i => i.Market, market =>
+            {
+                  market.Property(m => m.TargetMarket)
+                  .HasColumnName("TargetMarket")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+
+                  market.Property(m => m.TargetCustomerBase)
+                  .HasColumnName("TargetCustomerBase")
+                  .IsRequired()
+                  .HasMaxLength(2000);
+
+                  market.Property(m => m.TargetCustomerType)
+                  .HasColumnName("TargetCustomerType")
+                  .IsRequired()
+                  .HasMaxLength(100);
+
+                  market.Property(m => m.RelevantMarketSize)
+                  .HasColumnName("RelevantMarketSize")
+                  .HasPrecision(28, 2);
+
+                  market.Property(m => m.PotentialMarketSize)
+                  .HasColumnName("PotentialMarketSize")
+                  .HasPrecision(28, 2);
+            });
+
+            entity.OwnsOne(i => i.CollaborationRequirement, collaboration =>
+            {
+                  collaboration.Property(c => c.PartnersNeeded)
+                  .HasColumnName("PartnersNeeded")
+                  .HasMaxLength(500);
+            });
+
+            // Innovation <-> IndustrySubsector many-to-many is configured from the
+            // IndustrySubsector side below (007-industry-taxonomy FR-002), replacing
+            // the former flat InnovationIndustry join table.
+        });
+
+        // Configure the 4-level taxonomy hierarchy (007-industry-taxonomy FR-001, FR-002, FR-006, FR-009, FR-010)
+        modelBuilder.Entity<Industry>(entity =>
+        {
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(i => i.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(i => i.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            // FR-001: top-level sibling names must be unique
+            entity.HasIndex(i => i.Name)
+                  .IsUnique()
+                  .HasDatabaseName("IX_Industry_Name");
+        });
+
+        modelBuilder.Entity<IndustrySuperSector>(entity =>
+        {
+            entity.HasKey(ss => ss.Id);
+
+            entity.Property(ss => ss.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(ss => ss.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(ss => ss.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            entity.HasOne(ss => ss.Industry)
+                  .WithMany(i => i.SuperSectors)
+                  .HasForeignKey(ss => ss.IndustryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // FR-001: sibling Supersector names must be unique within their parent Industry
+            entity.HasIndex(ss => new { ss.IndustryId, ss.Name })
+                  .IsUnique()
+                  .HasDatabaseName("IX_IndustrySuperSector_IndustryId_Name");
+        });
+
+        modelBuilder.Entity<IndustrySector>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(s => s.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(s => s.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            entity.HasOne(s => s.SuperSector)
+                  .WithMany(ss => ss.Sectors)
+                  .HasForeignKey(s => s.SuperSectorId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // FR-001: sibling Sector names must be unique within their parent Supersector
+            entity.HasIndex(s => new { s.SuperSectorId, s.Name })
+                  .IsUnique()
+                  .HasDatabaseName("IX_IndustrySector_SuperSectorId_Name");
+        });
+
+        modelBuilder.Entity<IndustrySubsector>(entity =>
+        {
+            entity.HasKey(sub => sub.Id);
+
+            entity.Property(sub => sub.Id)
+                  .IsRequired()
+                  .HasMaxLength(50);
+
+            entity.Property(sub => sub.Name)
+                  .IsRequired()
+                  .HasMaxLength(200);
+
+            entity.Property(sub => sub.IsEnabled)
+                  .IsRequired()
+                  .HasDefaultValue(true);
+
+            entity.HasOne(sub => sub.Sector)
+                  .WithMany(s => s.Subsectors)
+                  .HasForeignKey(sub => sub.SectorId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // FR-001: sibling Subsector names must be unique within their parent Sector
+            entity.HasIndex(sub => new { sub.SectorId, sub.Name })
+                  .IsUnique()
+                  .HasDatabaseName("IX_IndustrySubsector_SectorId_Name");
+
+            // FR-002: Innovation <-> IndustrySubsector (replaces the former InnovationIndustry join table)
+            entity.HasMany(sub => sub.TargetingInnovations)
+                  .WithMany(i => i.TargetSubsectors)
+                  .UsingEntity<Dictionary<string, object>>(
+                      "InnovationTargetSubsector",
+                      j => j.HasOne<Innovation>()
+                            .WithMany()
+                            .HasForeignKey("InnovationId")
+                            .OnDelete(DeleteBehavior.Cascade),
+                      j => j.HasOne<IndustrySubsector>()
+                            .WithMany()
+                            .HasForeignKey("IndustrySubsectorId")
+                            .OnDelete(DeleteBehavior.Restrict));
+
+            // FR-006: Actor <-> IndustrySubsector (partner affiliations)
+            entity.HasMany(sub => sub.AffiliatedActors)
+                  .WithMany(a => a.AffiliatedSubsectors)
+                  .UsingEntity<Dictionary<string, object>>(
+                      "ActorIndustrySubsector",
+                      j => j.HasOne<Actor>()
+                            .WithMany()
+                            .HasForeignKey("ActorId")
+                            .OnDelete(DeleteBehavior.Cascade),
+                      j => j.HasOne<IndustrySubsector>()
+                            .WithMany()
+                            .HasForeignKey("IndustrySubsectorId")
+                            .OnDelete(DeleteBehavior.Restrict));
+        });
+
+        // Seed the complete 10/20/41/114 taxonomy graph (FR-010); see IndustryTaxonomySeed.cs (T019)
+        var (seedIndustries, seedSuperSectors, seedSectors, seedSubsectors) = IndustryTaxonomySeed.BuildSeedEntities();
+        modelBuilder.Entity<Industry>().HasData(seedIndustries);
+        modelBuilder.Entity<IndustrySuperSector>().HasData(seedSuperSectors);
+        modelBuilder.Entity<IndustrySector>().HasData(seedSectors);
+        modelBuilder.Entity<IndustrySubsector>().HasData(seedSubsectors);
+
+        // Configure FormalResponse TPH hierarchy (Spec 005)
+        modelBuilder.Entity<FormalResponse>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+
+            // TPH: single FormalResponses table with a string discriminator.
+            // Discriminator configured before subtype registrations (plan.md constraint).
+            entity.HasDiscriminator<string>("ResponseType")
+                  .HasValue<ManufacturingResponse>(nameof(ManufacturingResponse))
+                  .HasValue<SalesMarketingResponse>(nameof(SalesMarketingResponse))
+                  .HasValue<ResearchDevelopmentResponse>(nameof(ResearchDevelopmentResponse))
+                  .HasValue<InvestorResponse>(nameof(InvestorResponse));
+
+            entity.Property(r => r.Location)
+                  .IsRequired()
+                  .HasConversion<string>()
+                  .HasMaxLength(20);
+
+            entity.Property(r => r.ParticipationType)
+                  .IsRequired()
+                  .HasMaxLength(100);
+
+            entity.Property(r => r.ParticipationProposal)
+                  .IsRequired()
+                  .HasMaxLength(5000);
+
+            entity.Property(r => r.Status)
+                  .IsRequired()
+                  .HasConversion<string>();
+
+            entity.Property(r => r.SubmittedAt)
+                  .IsRequired();
+
+            // Configure relationship with Innovation (inverse: Innovation.FormalResponses)
+            entity.HasOne(r => r.Innovation)
+                  .WithMany(i => i.FormalResponses)
+                  .HasForeignKey(r => r.InnovationId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            // Configure relationship with Actor (responder)
+            entity.HasOne(r => r.Actor)
+                  .WithMany()
+                  .HasForeignKey(r => r.ActorId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // R4.1: Unique constraint - one response per actor per innovation
+            entity.HasIndex(r => new { r.ActorId, r.InnovationId })
+                  .IsUnique()
+                  .HasDatabaseName("IX_FormalResponse_ActorId_InnovationId");
+        });
+
+            // Yearly projection collections persisted as JSON columns (EF Core 8 OwnsMany().ToJson()).
+            // EF Core still creates a key for owned collection entries; the generated JSON payload includes
+            // a per-entry key field (for example `Id`) to track collection elements.
+        modelBuilder.Entity<ManufacturingResponse>()
+            .OwnsMany(r => r.YearlyManufacturingCosts, b => b.ToJson());
+
+        modelBuilder.Entity<SalesMarketingResponse>()
+            .OwnsMany(r => r.YearlySales, b => b.ToJson());
+
+        modelBuilder.Entity<ResearchDevelopmentResponse>()
+            .OwnsMany(r => r.YearlyDevelopmentCosts, b => b.ToJson());
+    }
+}
+```
+
+**`src/Innoventity.API/Program.cs`** (T038, T041, T051)
+
+```csharp
+using System.Reflection;
+using System.Text;
+using Innoventity.API.Features.Actors;
+using Innoventity.API.Features.Authentication;
+using Innoventity.API.Features.Bids;
+using Innoventity.API.Features.Health;
+using Innoventity.API.Features.Industries;
+using Innoventity.API.Features.Innovations;
+using Innoventity.API.Infrastructure.Authentication;
+using Innoventity.API.Infrastructure.ErrorHandling;
+using Innoventity.API.Infrastructure.Logging;
+using Innoventity.API.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// App Service Linux warmup probes require the app to listen on the assigned PORT
+// and all interfaces. Keep local/default hosting behavior when ASPNETCORE_URLS is set.
+var appServicePort = Environment.GetEnvironmentVariable("PORT");
+var configuredUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
+if (!string.IsNullOrWhiteSpace(appServicePort) && string.IsNullOrWhiteSpace(configuredUrls))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{appServicePort}");
+}
+
+// Configure Application Insights
+builder.Services.AddApplicationInsightsTelemetry();
+
+// Configure CORS policy (T061 / CHK092)
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend", policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowCredentials()
+                  .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                  .WithHeaders("Content-Type", "Authorization");
+        }
+        else
+        {
+            // No origins configured — block all cross-origin requests
+            policy.SetIsOriginAllowed(_ => false);
+        }
+    });
+});
+
+// Configure OpenAPI documentation (T060)
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+    {
+        Title = "Innoventity Platform API",
+        Version = "v1",
+        Description = "Open Innovation Platform - Phase 0.6 MVP\n\n" +
+                      "**Authentication**: Use POST /auth/login to obtain a JWT bearer token, " +
+                      "then click 'Authorize' and enter: Bearer {your-token}"
+    });
+
+    // Include XML documentation comments in Swagger UI
+    var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    if (File.Exists(xmlPath))
+    {
+        options.IncludeXmlComments(xmlPath);
+    }
+
+    // JWT Bearer security definition - enables 'Authorize' button in Swagger UI
+    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    {
+        Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Enter your JWT token. Obtain it via POST /auth/login.\n\nExample: eyJhbGciOiJIUzI1NiIs..."
+    });
+
+    options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
+    {
+        {
+            new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+            {
+                Reference = new Microsoft.OpenApi.Models.OpenApiReference
+                {
+                    Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            },
+            Array.Empty<string>()
+        }
+    });
+});
+
+// Configure Entity Framework Core
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        sqlOptions => sqlOptions.MigrationsAssembly("Innoventity.API")));
+
+// Configure JWT Authentication (defensive - allow startup even if misconfigured for health checks)
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
+
+if (!string.IsNullOrEmpty(jwtSigningKey))
+{
+    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                ValidIssuer = builder.Configuration["Jwt:Issuer"],
+                ValidAudience = builder.Configuration["Jwt:Audience"],
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey))
+            };
+        });
+}
+else
+{
+    // Register authentication services without JWT bearer for health check validation
+    builder.Services.AddAuthentication();
+}
+
+builder.Services.AddAuthorization();
+
+// Register services
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<PasswordHasher>();
+builder.Services.AddScoped<ICurrentActorService, CurrentActorService>();
+
+var app = builder.Build();
+
+// Configure error handling
+app.ConfigureExceptionHandler();
+
+// Propagate / generate X-Correlation-ID for every request (T062 / FR7.6)
+app.UseCorrelationId();
+
+// Configure Swagger and Scalar API documentation (T060) - Development only
+if (app.Environment.IsDevelopment())
+{
+    app.MapSwagger("/openapi/{documentName}.json");
+    app.MapScalarApiReference(options =>
+    {
+        options.WithTitle("Innoventity Platform API")
+               .WithTheme(ScalarTheme.Purple);
+    });
+    // Swagger UI at /swagger/index.html (alternative to Scalar)
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "Innoventity API v1");
+        options.RoutePrefix = "swagger";
+    });
+    app.UseSwagger();
+}
+
+app.UseCors("AllowFrontend");
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Map endpoints
+app.MapHealthEndpoint();
+app.MapRegisterEndpoint();
+app.MapActivateEndpoint();
+app.MapLoginEndpoint();
+app.MapRefreshTokenEndpoint();
+app.MapGetInnovation();
+app.MapCreateInnovation(); // T005: POST /innovations - Create draft innovation
+app.MapUpdateInnovation(); // T006: PUT /innovations/{id} - Update draft innovation
+app.MapSubmitInnovation(); // T007: PATCH /innovations/{id}/submit - Publish innovation
+app.MapListInnovations(); // T008: GET /innovations - List published innovations
+app.MapGetIndustries(); // T009: GET /industries - nested industry taxonomy (public, no auth)
+app.MapIndustryAffiliations(); // 007: GET/PUT /actors/me/industry-affiliations - partner affiliations
+app.MapGetBids(); // GET /innovations/{innovationId}/bids - List formal responses for innovation (3-tier visibility)
+app.MapSubmitManufacturingResponse(); // POST /innovations/{innovationId}/bids/manufacturing
+app.MapSubmitSalesMarketingResponse(); // POST /innovations/{innovationId}/bids/sales
+app.MapSubmitResearchDevelopmentResponse(); // POST /innovations/{innovationId}/bids/rd
+app.MapSubmitInvestorResponse(); // POST /innovations/{innovationId}/bids/investor
+app.MapSelectPartners(); // T094: POST /innovations/{innovationId}/select-partners - Complete partner selection
+app.MapListMatchingInnovations(); // 007-industry-taxonomy FR-008: GET /innovations/matching
+app.MapGet("/", () => "Hello World!");
+
+app.Run();
+```
+
+**`src/Innoventity.Client/src/app/core/models/innovation.model.ts`** (T028, T051, T059)
+
+```typescript
+export interface OwnerDetail {
+  id: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  email: string;
+  actorType: string;
+}
+
+export interface OwnerListItem {
+  actorId: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+}
+
+export interface SubsectorRef {
+  subsectorId: string;
+  name: string;
+}
+
+export interface IdeaSummarySection {
+  title: string;
+  productType: string;
+  researchBackground: string;
+  researchCategory: string;
+  iprStatus: string;
+}
+
+export interface ProductSection {
+  productDescription: string;
+  technologyDescription: string;
+  productAdvantages: string;
+  developmentPhase: string;
+  developmentProcess: string;
+  targetBeneficiaries: string;
+  productKeywords: string;
+  advantageKeywords: string;
+}
+
+export interface MarketSection {
+  targetMarket: string;
+  targetCustomerBase: string;
+  targetCustomerType: string;
+  relevantMarketSize: number | null;
+  potentialMarketSize: number | null;
+}
+
+export interface CollaborationRequirementSection {
+  partnersNeeded: string | null;
+}
+
+export interface IdeaSummaryListItem {
+  title: string;
+  productType: string;
+  researchCategory: string;
+}
+
+export interface InnovationDetail {
+  id: string;
+  ideaToken: string;
+  ownerId: string;
+  owner: OwnerDetail | null;
+  ideaSummary: IdeaSummarySection;
+  product: ProductSection;
+  market: MarketSection;
+  collaborationRequirement: CollaborationRequirementSection;
+  status: string;
+  createdAt: string;
+  submittedAt: string | null;
+  targetSubsectors: SubsectorRef[];
+}
+
+export interface CreateInnovationRequest {
+  title: string;
+  productType: string;
+  researchCategory: string;
+  researchBackground: string;
+  hasIPR: boolean;
+  hasRightToUse: boolean;
+  productDescription?: string;
+  technologyDescription?: string;
+  productAdvantages?: string;
+  developmentPhase?: string;
+  developmentProcess?: string;
+  targetBeneficiaries?: string;
+  relevantMarketSize?: number;
+  potentialMarketSize?: number;
+  targetMarket?: string;
+  targetCustomerBase?: string;
+  targetCustomerType?: string;
+  productKeywords?: string;
+  advantageKeywords?: string;
+  targetSubsectorIds?: string[];
+  partnersNeeded?: string[];
+}
+
+export interface CreateInnovationResponse {
+  innovationId: string;
+  ideaToken: string;
+  status: string;
+  createdAt: string;
+  ownerId: string;
+}
+
+export interface UpdateInnovationRequest {
+  title?: string;
+  productType?: string;
+  researchCategory?: string;
+  researchBackground?: string;
+  hasIPR?: boolean;
+  productDescription?: string;
+  technologyDescription?: string;
+  productAdvantages?: string;
+  developmentPhase?: string;
+  developmentProcess?: string;
+  targetMarket?: string;
+  targetCustomerBase?: string;
+  targetBeneficiaries?: string;
+  targetCustomerType?: string;
+  relevantMarketSize?: number;
+  potentialMarketSize?: number;
+  productKeywords?: string;
+  advantageKeywords?: string;
+  targetSubsectorIds?: string[];
+  partnersNeeded?: string[];
+}
+
+export interface UpdateInnovationResponse {
+  innovationId: string;
+  ideaSummary: IdeaSummaryListItem;
+  status: string;
+  modifiedAt: string;
+  ownerId: string;
+}
+
+export interface SubmitInnovationResponse {
+  innovationId: string;
+  status: string;
+  submittedAt: string;
+}
+
+export interface InnovationListItem {
+  innovationId: string;
+  ideaSummary: IdeaSummaryListItem;
+  status: string;
+  submittedAt: string | null;
+  owner: OwnerListItem;
+  targetSubsectors: string[];
+  partnersNeeded: string[];
+}
+
+export interface InnovationListResponse {
+  items: InnovationListItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+/** Partner types an innovation can ask for, under the API's ActorType names. */
+export const PARTNER_TYPES = [
+  { value: 'RD', label: 'R&D' },
+  { value: 'Manufacturing', label: 'Manufacturing' },
+  { value: 'SalesMarketing', label: 'Sales & Marketing' },
+  { value: 'Investor', label: 'Investor' }
+];
+
+/** @deprecated Use researchCategory string from API directly */
+export enum ResearchCategory {
+  Management = 'Management',
+  Engineering = 'Engineering',
+  NaturalScience = 'NaturalScience'
+}
+
+/** Published innovation whose target Subsectors intersect the current partner's affiliations. */
+export interface MatchingInnovation {
+  innovationId: string;
+  title: string;
+  productType: string;
+  submittedAt: string | null;
+  ownerDisplayName: string;
+  targetSubsectors: string[];
+}
+```
+
+**`src/Innoventity.Client/src/app/core/services/innovations.service.ts`** (T028, T035, T051)
+
+```typescript
+import { Injectable, signal } from '@angular/core';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+import {
+  InnovationDetail,
+  InnovationListResponse,
+  MatchingInnovation,
+  SubmitInnovationResponse,
+  CreateInnovationRequest,
+  CreateInnovationResponse,
+  UpdateInnovationRequest,
+  UpdateInnovationResponse
+} from '../models/innovation.model';
+import { Result } from '../models/result.model';
+import { environment } from '../../../environments/environment';
+
+@Injectable({ providedIn: 'root' })
+export class InnovationsService {
+  // Private signals for state management
+  private currentInnovationSignal = signal<InnovationDetail | null>(null);
+  private loadingSignal = signal(false);
+  private errorSignal = signal<string | null>(null);
+
+  // Public computed signals
+  currentInnovation = this.currentInnovationSignal.asReadonly();
+  loading = this.loadingSignal.asReadonly();
+  error = this.errorSignal.asReadonly();
+
+  constructor(private http: HttpClient) {}
+
+  async createInnovation(request: CreateInnovationRequest): Promise<Result<CreateInnovationResponse>> {
+    try {
+      const response = await firstValueFrom(
+        this.http.post<CreateInnovationResponse>(`${environment.apiBaseUrl}/innovations`, request)
+      );
+      return { success: true, data: response };
+    } catch (error) {
+      let errorMessage = 'Failed to create innovation.';
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 400) {
+          errorMessage = this.extractValidationMessage(error) ?? 'One or more fields are invalid.';
+        } else if (error.status === 401) {
+          errorMessage = 'Please log in to create an innovation.';
+        } else if (error.status === 403) {
+          errorMessage = 'Only Idea Generator actors can create innovations.';
+        }
+      }
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  async updateInnovation(id: string, request: UpdateInnovationRequest): Promise<Result<UpdateInnovationResponse>> {
+    try {
+      const response = await firstValueFrom(
+        this.http.put<UpdateInnovationResponse>(`${environment.apiBaseUrl}/innovations/${id}`, request)
+      );
+      return { success: true, data: response };
+    } catch (error) {
+      let errorMessage = 'Failed to update innovation.';
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 400) {
+          errorMessage = this.extractValidationMessage(error) ?? 'One or more fields are invalid.';
+        } else if (error.status === 401) {
+          errorMessage = 'Please log in to update this innovation.';
+        } else if (error.status === 403) {
+          errorMessage = 'Only the innovation owner can update this innovation.';
+        } else if (error.status === 409) {
+          errorMessage = 'Only draft innovations can be edited.';
+        }
+      }
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /** Publishes a draft. An incomplete draft fails with one validationErrors message per unmet rule. */
+  async submitInnovation(id: string): Promise<Result<SubmitInnovationResponse>> {
+    try {
+      const response = await firstValueFrom(
+        this.http.patch<SubmitInnovationResponse>(`${environment.apiBaseUrl}/innovations/${id}/submit`, null)
+      );
+      return { success: true, data: response };
+    } catch (error) {
+      let errorMessage = 'Failed to submit innovation.';
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 400) {
+          const errors = (error.error?.errors ?? {}) as Record<string, string[]>;
+          return {
+            success: false,
+            error: 'This draft is not ready to submit yet.',
+            validationErrors: Object.values(errors).flat()
+          };
+        } else if (error.status === 401) {
+          errorMessage = 'Please log in to submit this innovation.';
+        } else if (error.status === 403) {
+          errorMessage = 'Only the innovation owner can submit this innovation.';
+        } else if (error.status === 409) {
+          errorMessage = 'This innovation is already published.';
+        }
+      }
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /** Published innovations intersecting the current partner actor's affiliations (FR-008). */
+  async listMatchingInnovations(): Promise<Result<MatchingInnovation[]>> {
+    try {
+      const matches = await firstValueFrom(
+        this.http.get<MatchingInnovation[]>(`${environment.apiBaseUrl}/innovations/matching`)
+      );
+      return { success: true, data: matches };
+    } catch (error) {
+      let errorMessage = 'Failed to load matching innovations.';
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        errorMessage = 'Please log in to view matching innovations.';
+      }
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  private extractValidationMessage(error: HttpErrorResponse): string | null {
+    const errors = error.error?.errors as Record<string, string[]> | undefined;
+    if (!errors) return null;
+    const firstKey = Object.keys(errors)[0];
+    return firstKey ? errors[firstKey][0] : null;
+  }
+
+  async listInnovations(params?: {
+    taxonomyNodeId?: string;
+    researchCategory?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<Result<InnovationListResponse>> {
+    let httpParams = new HttpParams();
+    if (params?.taxonomyNodeId) httpParams = httpParams.set('taxonomyNodeId', params.taxonomyNodeId);
+    if (params?.researchCategory) httpParams = httpParams.set('researchCategory', params.researchCategory);
+    if (params?.page) httpParams = httpParams.set('page', params.page.toString());
+    if (params?.pageSize) httpParams = httpParams.set('pageSize', params.pageSize.toString());
+
+    try {
+      const response = await firstValueFrom(
+        this.http.get<InnovationListResponse>(`${environment.apiBaseUrl}/innovations`, { params: httpParams })
+      );
+      return { success: true, data: response };
+    } catch (error) {
+      let errorMessage = 'Failed to load innovations.';
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        errorMessage = 'Please log in to view innovations.';
+      }
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  async getInnovationById(id: string): Promise<Result<InnovationDetail>> {
+    this.loadingSignal.set(true);
+    this.errorSignal.set(null);
+
+    try {
+      const innovation = await firstValueFrom(
+        this.http.get<InnovationDetail>(`${environment.apiBaseUrl}/innovations/${id}`)
+      );
+
+      this.currentInnovationSignal.set(innovation);
+      this.loadingSignal.set(false);
+
+      return { success: true, data: innovation };
+    } catch (error) {
+      this.loadingSignal.set(false);
+
+      let errorMessage = 'Failed to load innovation.';
+
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 404) {
+          errorMessage = 'Innovation not found.';
+        } else if (error.status === 401) {
+          errorMessage = 'Please log in to view this innovation.';
+        } else if (error.status === 403) {
+          errorMessage = 'You do not have permission to view this innovation.';
+        }
+      }
+
+      this.errorSignal.set(errorMessage);
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  clearError(): void {
+    this.errorSignal.set(null);
+  }
+}
+```
+
+**`tests/Innoventity.API.Tests/Integration/Features/Actors/IndustryAffiliationsTests.cs`** (T037, T056, T057)
+
+```csharp
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Innoventity.API.Tests.TestFixtures;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Innoventity.API.Tests.Integration.Features.Actors;
+
+/// <summary>
+/// Integration tests for GET/PUT /actors/me/industry-affiliations (007-industry-taxonomy FR-006, FR-007).
+/// </summary>
+public class IndustryAffiliationsTests : IDisposable
+{
+    private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly Guid _manufacturingActorId = new Guid("11111111-1111-1111-1111-111111111111");
+    private readonly Guid _ideaGeneratorId = new Guid("22222222-2222-2222-2222-222222222222");
+    private const string EligibleSubsectorId = "TEST-AFF-SUB";
+    private const string EarlierNamedSubsectorId = "TEST-AFF-SUB-2";
+    private const string DisabledSubsectorId = "TEST-AFF-DISABLED";
+
+    public IndustryAffiliationsTests()
+    {
+        _factory = CreateFactory();
+        _client = _factory.CreateClient();
+        SeedTestData();
+    }
+
+    private WebApplicationFactory<Program> CreateFactory()
+    {
+        var databaseName = $"TestDb_IndustryAffiliations_{Guid.NewGuid()}";
+
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((context, config) =>
+                {
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Jwt:SigningKey"] = "DEV-ONLY-KEY-REPLACE-IN-PRODUCTION-VIA-CONFIGURATION-MINIMUM-32-CHARACTERS",
+                        ["Jwt:Issuer"] = "Innoventity",
+                        ["Jwt:Audience"] = "Innoventity.API",
+                        ["Jwt:AccessTokenExpirationMinutes"] = "60",
+                        ["Jwt:RefreshTokenExpirationDays"] = "7"
+                    });
+                });
+
+                builder.ConfigureServices(services =>
+                {
+                    var descriptor = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    services.AddDbContext<AppDbContext>(options =>
+                    {
+                        options.UseInMemoryDatabase(databaseName);
+                    });
+                });
+            });
+    }
+
+    private void SeedTestData()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<Infrastructure.Authentication.PasswordHasher>();
+
+        var manufacturingActor = new Actor(_manufacturingActorId)
+        {
+            FirstName = "John",
+            LastName = "Smith",
+            Email = "test-manufacturing@innoventity.dev",
+            ActorType = ActorType.Manufacturing,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ContactAddress = new Address { Address1 = "1 Factory Rd", City = "Factory City", PostCode = "11111", CountryCode = "US" },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(manufacturingActor);
+
+        var ideaGenerator = new Actor(_ideaGeneratorId)
+        {
+            FirstName = "Sarah",
+            LastName = "Chen",
+            Email = "test-generator@innoventity.dev",
+            ActorType = ActorType.IdeaGenerator,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ContactAddress = new Address { Address1 = "2 Lab St", City = "Research City", PostCode = "22222", CountryCode = "US" },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(ideaGenerator);
+
+        var industry = new Industry("TEST-AFF-IND") { Name = "Test Affiliation Industry" };
+        var superSector = new IndustrySuperSector("TEST-AFF-SS") { Name = "Test SS", IndustryId = industry.Id };
+        var sector = new IndustrySector("TEST-AFF-SC") { Name = "Test Sector", SuperSectorId = superSector.Id };
+        var eligibleSubsector = new IndustrySubsector(EligibleSubsectorId) { Name = "Test Affiliation Subsector", SectorId = sector.Id };
+        var disabledSubsector = new IndustrySubsector(DisabledSubsectorId) { Name = "Disabled Subsector", SectorId = sector.Id, IsEnabled = false };
+
+        var earlierNamedSubsector = new IndustrySubsector(EarlierNamedSubsectorId) { Name = "Another Subsector", SectorId = sector.Id };
+
+        context.AddRange(industry, superSector, sector, eligibleSubsector, earlierNamedSubsector, disabledSubsector);
+        context.SaveChanges();
+    }
+
+    private async Task<string> GetAccessToken(string email, string actorType, string password = "Test123!@#")
+    {
+        var loginRequest = new { email, actorType, password };
+
+        var response = await _client.PostAsJsonAsync("/auth/login", loginRequest);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            throw new InvalidOperationException($"Login failed with status {response.StatusCode}: {errorContent}");
+        }
+
+        var loginResponse = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return loginResponse.GetProperty("accessToken").GetString()
+            ?? throw new InvalidOperationException("Failed to get access token");
+    }
+
+    [Fact]
+    public async Task GetAffiliations_EligibleActorWithNoSelections_ReturnsEmptyList()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var affiliations = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, affiliations.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task PutAffiliations_EligibleActor_UpdatesSuccessfully()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var putResponse = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { EligibleSubsectorId } }),
+            token);
+
+        Assert.Equal(HttpStatusCode.OK, putResponse.StatusCode);
+
+        var getResponse = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+        var affiliations = await getResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, affiliations.GetArrayLength());
+        Assert.Equal(EligibleSubsectorId, affiliations[0].GetProperty("subsectorId").GetString());
+        Assert.Equal("Test Affiliation Subsector", affiliations[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task PutAffiliations_SeveralSubsectors_ReturnsThemSortedByName()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { EligibleSubsectorId, EarlierNamedSubsectorId } }),
+            token);
+
+        var affiliations = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            new[] { EarlierNamedSubsectorId, EligibleSubsectorId },
+            affiliations.EnumerateArray().Select(a => a.GetProperty("subsectorId").GetString()));
+    }
+
+    /// <summary>One bad ID rejects the whole request, says why, and leaves the stored set alone.</summary>
+    [Theory]
+    [InlineData(DisabledSubsectorId, "disabled")]
+    [InlineData("NO-SUCH-SUBSECTOR", "do not exist")]
+    public async Task PutAffiliations_ValidAndInvalidIdsMixed_Returns400AndChangesNothing(string badId, string expectedReason)
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { EligibleSubsectorId, badId } }),
+            token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains(expectedReason, problem.GetProperty("errors").GetProperty("subsectorIds")[0].GetString());
+
+        var getResponse = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+        Assert.Equal(0, (await getResponse.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength());
+    }
+
+    /// <summary>spec.md US3 Acceptance Scenario 2: affiliations can be removed again.</summary>
+    [Fact]
+    public async Task PutAffiliations_EmptyList_RemovesExisting()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+        await _client.PutWithAuthAsync("/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { EligibleSubsectorId } }), token);
+
+        var response = await _client.PutWithAuthAsync("/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = Array.Empty<string>() }), token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var getResponse = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+        Assert.Equal(0, (await getResponse.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength());
+    }
+
+    /// <summary>A body without subsectorIds must not wipe the existing affiliations.</summary>
+    [Fact]
+    public async Task PutAffiliations_MissingSubsectorIds_Returns400()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations", JsonContent.Create(new { }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "subsectorIds is required; send an empty list to remove every affiliation.",
+            problem.GetProperty("errors").GetProperty("subsectorIds")[0].GetString());
+    }
+
+    /// <summary>FR-009 (reversed clarification): a disabled Subsector ID is rejected with 400.</summary>
+    [Fact]
+    public async Task PutAffiliations_WithDisabledSubsectorId_Returns400()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { DisabledSubsectorId } }),
+            token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task PutAffiliations_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.PutWithAuthAsync("/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { leafId } }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("subsectorIds")[0].GetString());
+    }
+
+    /// <summary>FR-007: the capability is not offered to actor types other than Manufacturing/SalesMarketing/RD.</summary>
+    [Fact]
+    public async Task GetAffiliations_IneligibleActorType_Returns403()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.GetWithAuthAsync("/actors/me/industry-affiliations", token);
+
+        await AssertForbiddenAsync(response);
+    }
+
+    [Fact]
+    public async Task PutAffiliations_IneligibleActorType_Returns403()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { EligibleSubsectorId } }),
+            token);
+
+        await AssertForbiddenAsync(response);
+    }
+
+    private static async Task AssertForbiddenAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "Only Manufacturing, Sales & Marketing, and R&D actors may declare industry affiliations.",
+            problem.GetProperty("detail").GetString());
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+}
+```
+
+**`tests/Innoventity.API.Tests/Integration/Features/Industries/GetIndustriesTests.cs`** (T004, T032, T054)
+
+```csharp
+using System.Linq;
+using System.Net;
+using System.Net.Http.Json;
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Innoventity.API.Tests.Integration.Features.Industries;
+
+/// <summary>
+/// Seed-integrity and taxonomy-tree contract tests for GET /industries (007-industry-taxonomy).
+/// Spec: FR-001 (hierarchy + sibling uniqueness), FR-010 (10/20/41/114 seed graph).
+/// </summary>
+public class GetIndustriesTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factoryBase;
+
+    public GetIndustriesTests(WebApplicationFactory<Program> factory)
+    {
+        _factoryBase = factory;
+    }
+
+    private WebApplicationFactory<Program> CreateFactory()
+    {
+        var dbName = $"TestDb_GetIndustries_{Guid.NewGuid()}";
+
+        return _factoryBase.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                var descriptor = services.SingleOrDefault(
+                    d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
+                if (descriptor != null)
+                {
+                    services.Remove(descriptor);
+                }
+
+                services.AddDbContext<AppDbContext>(options =>
+                {
+                    options.UseInMemoryDatabase(dbName);
+                });
+            });
+        });
+    }
+
+    /// <summary>
+    /// FR-010: the seeded taxonomy contains exactly 10 Industries, 20 Supersectors,
+    /// 41 Sectors, and 114 Subsectors, with "Pharmaceuticals" under "Pharmaceuticals &amp; Biotechnology".
+    /// </summary>
+    [Fact]
+    public async Task Seed_Contains_Exact_Taxonomy_Counts()
+    {
+        var factory = CreateFactory();
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        var industryCount = await context.Set<Industry>().CountAsync();
+        var superSectorCount = await context.Set<IndustrySuperSector>().CountAsync();
+        var sectorCount = await context.Set<IndustrySector>().CountAsync();
+        var subsectorCount = await context.Set<IndustrySubsector>().CountAsync();
+
+        Assert.Equal(10, industryCount);
+        Assert.Equal(20, superSectorCount);
+        Assert.Equal(41, sectorCount);
+        Assert.Equal(114, subsectorCount);
+
+        var pharma = await context.Set<IndustrySubsector>()
+            .Include(s => s.Sector)
+            .FirstAsync(s => s.Name == "Pharmaceuticals");
+        Assert.Equal("Pharmaceuticals & Biotechnology", pharma.Sector!.Name);
+
+        await context.Database.EnsureDeletedAsync();
+    }
+
+    /// <summary>
+    /// FR-001: no two sibling nodes under the same parent share a name, at any level.
+    /// </summary>
+    [Fact]
+    public async Task Seed_Has_No_Duplicate_Sibling_Names_At_Any_Level()
+    {
+        var factory = CreateFactory();
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        var industryNames = await context.Set<Industry>().Select(i => i.Name).ToListAsync();
+        Assert.Equal(industryNames.Count, industryNames.Distinct().Count());
+
+        var superSectorGroups = await context.Set<IndustrySuperSector>()
+            .GroupBy(ss => ss.IndustryId)
+            .Select(g => g.Select(ss => ss.Name).ToList())
+            .ToListAsync();
+        Assert.All(superSectorGroups, names => Assert.Equal(names.Count, names.Distinct().Count()));
+
+        var sectorGroups = await context.Set<IndustrySector>()
+            .GroupBy(s => s.SuperSectorId)
+            .Select(g => g.Select(s => s.Name).ToList())
+            .ToListAsync();
+        Assert.All(sectorGroups, names => Assert.Equal(names.Count, names.Distinct().Count()));
+
+        var subsectorGroups = await context.Set<IndustrySubsector>()
+            .GroupBy(s => s.SectorId)
+            .Select(g => g.Select(s => s.Name).ToList())
+            .ToListAsync();
+        Assert.All(subsectorGroups, names => Assert.Equal(names.Count, names.Distinct().Count()));
+
+        await context.Database.EnsureDeletedAsync();
+    }
+
+    /// <summary>
+    /// GET /industries returns the full nested tree (FR-005 descendant filtering depends on this shape).
+    /// Spec: contracts/industry-taxonomy.openapi.yaml Industry/IndustrySuperSector/IndustrySector/IndustrySubsector schemas.
+    /// </summary>
+    [Fact]
+    public async Task GetIndustries_Returns_Nested_Tree_With_All_Levels()
+    {
+        var factory = CreateFactory();
+        var client = factory.CreateClient();
+        await EnsureSeededAsync(factory);
+
+        var response = await client.GetAsync("/industries");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var tree = await response.Content.ReadFromJsonAsync<List<IndustryTreeResponse>>();
+        Assert.NotNull(tree);
+        Assert.Equal(10, tree!.Count);
+
+        var oilAndGas = tree.First(i => i.Name == "Oil & Gas");
+        Assert.Single(oilAndGas.SuperSectors);
+        var oilAndGasSuperSector = oilAndGas.SuperSectors[0];
+        Assert.Equal(3, oilAndGasSuperSector.Sectors.Count);
+        var producers = oilAndGasSuperSector.Sectors.First(s => s.Name == "Oil & Gas Producers");
+        Assert.Equal(2, producers.Subsectors.Count);
+        Assert.Contains(producers.Subsectors, s => s.Name == "Exploration & Production");
+    }
+
+    /// <summary>
+    /// Disabled nodes are left out of the tree, since it is the picker's only data source
+    /// (FR-009 Edge Case, FR-011).
+    /// </summary>
+    [Fact]
+    public async Task GetIndustries_Excludes_Disabled_Nodes()
+    {
+        var factory = CreateFactory();
+        var client = factory.CreateClient();
+        await EnsureSeededAsync(factory);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pipelines = await context.Set<IndustrySubsector>().SingleAsync(s => s.Name == "Pipelines");
+            pipelines.Disable(await context.GetTaxonomyNodeUsageAsync(pipelines.Id));
+            await context.SaveChangesAsync();
+        }
+
+        var tree = await client.GetFromJsonAsync<List<IndustryTreeResponse>>("/industries");
+
+        var leafNames = tree!.SelectMany(i => i.SuperSectors).SelectMany(ss => ss.Sectors)
+            .SelectMany(s => s.Subsectors).Select(s => s.Name).ToList();
+        Assert.Equal(113, leafNames.Count);
+        Assert.DoesNotContain("Pipelines", leafNames);
+    }
+
+    private static async Task EnsureSeededAsync(WebApplicationFactory<Program> factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+    }
+
+    private record IndustryTreeResponse(string Id, string Name, List<SuperSectorTreeResponse> SuperSectors);
+    private record SuperSectorTreeResponse(string Id, string Name, List<SectorTreeResponse> Sectors);
+    private record SectorTreeResponse(string Id, string Name, List<SubsectorTreeResponse> Subsectors);
+    private record SubsectorTreeResponse(string Id, string Name);
+
+    /// <summary>The picker renders the tree as delivered, so every level is sorted by name.</summary>
+    [Fact]
+    public async Task GetIndustries_Every_Level_Is_Sorted_By_Name()
+    {
+        var factory = CreateFactory();
+        await EnsureSeededAsync(factory);
+
+        var tree = await factory.CreateClient().GetFromJsonAsync<List<IndustryTreeResponse>>("/industries");
+
+        AssertSorted(tree!.Select(i => i.Name));
+        foreach (var industry in tree!)
+        {
+            AssertSorted(industry.SuperSectors.Select(ss => ss.Name));
+            foreach (var superSector in industry.SuperSectors)
+            {
+                AssertSorted(superSector.Sectors.Select(s => s.Name));
+                foreach (var sector in superSector.Sectors)
+                {
+                    AssertSorted(sector.Subsectors.Select(s => s.Name));
+                }
+            }
+        }
+
+        static void AssertSorted(IEnumerable<string> names) => Assert.Equal(names.OrderBy(n => n), names);
+    }
+}
+```
+
+**`tests/Innoventity.API.Tests/Integration/Features/Industries/TaxonomyNodeGuardTests.cs`** (T007, T054, T055)
+
+```csharp
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Innoventity.API.Tests.Integration.Features.Industries;
+
+/// <summary>
+/// FR-009: a taxonomy node at any level can be neither disabled nor deleted while an Innovation
+/// targets, or an Actor is affiliated with, a Subsector in its branch. The rule belongs to the
+/// domain model (TaxonomyNode), not solely to EF's DeleteBehavior.Restrict.
+/// Every node here is fetched without includes: a caller that forgets to load the references
+/// must still be refused.
+/// </summary>
+public class TaxonomyNodeGuardTests : IDisposable
+{
+    private const string LeafId = "IND04-SS01-SC01-SB03";
+
+    private readonly DbContextOptions<AppDbContext> _options = new DbContextOptionsBuilder<AppDbContext>()
+        .UseInMemoryDatabase($"TestDb_TaxonomyGuard_{Guid.NewGuid()}")
+        .Options;
+
+    private readonly AppDbContext _context;
+
+    public TaxonomyNodeGuardTests()
+    {
+        _context = new AppDbContext(_options);
+        _context.Database.EnsureCreated(); // applies the HasData taxonomy seed
+        _context.ChangeTracker.Clear();
+    }
+
+    public void Dispose()
+    {
+        _context.Database.EnsureDeleted();
+        _context.Dispose();
+    }
+
+    /// <summary>The leaf and each of its ancestors, against both kinds of reference.</summary>
+    public static TheoryData<string, bool> EveryLevelAndReferenceKind()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var nodeId in new[] { "IND04", "IND04-SS01", "IND04-SS01-SC01", LeafId })
+        {
+            data.Add(nodeId, true);
+            data.Add(nodeId, false);
+        }
+        return data;
+    }
+
+    private async Task ReferenceLeafAsync(bool byInnovation)
+    {
+        // A separate context, so the context under test never sees the reference being made.
+        await using var context = new AppDbContext(_options);
+        var leaf = await context.IndustrySubsectors.SingleAsync(s => s.Id == LeafId);
+        var actor = new Actor(Guid.NewGuid())
+        {
+            Email = "guard-test@innoventity.dev",
+            FirstName = "Guard",
+            LastName = "Tester",
+            ActorType = byInnovation ? ActorType.IdeaGenerator : ActorType.Manufacturing,
+            PasswordHash = "hash",
+            PasswordSalt = "salt"
+        };
+        context.Actors.Add(actor);
+
+        if (byInnovation)
+        {
+            context.Innovations.Add(BuildInnovation(actor.Id, leaf));
+        }
+        else
+        {
+            actor.AffiliatedSubsectors.Add(leaf);
+        }
+        await context.SaveChangesAsync();
+    }
+
+    private static Innovation BuildInnovation(Guid ownerId, IndustrySubsector target) => new(Guid.NewGuid())
+    {
+        IdeaToken = Guid.NewGuid(),
+        OwnerId = ownerId,
+        IdeaSummary = new IdeaSummary
+        {
+            Title = "Guard Test Innovation",
+            ProductType = "Test",
+            ResearchBackground = "Background",
+            ResearchCategory = ResearchCategory.Engineering,
+            IprStatus = "None"
+        },
+        Product = new Product
+        {
+            ProductDescription = "d", TechnologyDescription = "d", ProductAdvantages = "d",
+            DevelopmentPhase = "d", DevelopmentProcess = "d", TargetBeneficiaries = "d",
+            ProductKeywords = "d", AdvantageKeywords = "d"
+        },
+        Market = new Market { TargetMarket = "m", TargetCustomerBase = "m", TargetCustomerType = "B2B" },
+        CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "RD" },
+        Status = InnovationStatus.Draft,
+        CreatedAt = DateTimeOffset.UtcNow,
+        TargetSubsectors = new List<IndustrySubsector> { target }
+    };
+
+    private async Task<TaxonomyNode> FetchWithoutIncludesAsync(string nodeId) =>
+        (TaxonomyNode?)await _context.Industries.FindAsync(nodeId)
+        ?? (TaxonomyNode?)await _context.IndustrySuperSectors.FindAsync(nodeId)
+        ?? (TaxonomyNode?)await _context.IndustrySectors.FindAsync(nodeId)
+        ?? await _context.IndustrySubsectors.SingleAsync(s => s.Id == nodeId);
+
+    [Theory]
+    [MemberData(nameof(EveryLevelAndReferenceKind))]
+    public async Task Disable_NodeInUse_Throws(string nodeId, bool byInnovation)
+    {
+        await ReferenceLeafAsync(byInnovation);
+        var node = await FetchWithoutIncludesAsync(nodeId);
+        var usage = await _context.GetTaxonomyNodeUsageAsync(nodeId);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => node.Disable(usage));
+
+        Assert.Contains($"Cannot disable '{node.Name}' ({nodeId}): it is in use", exception.Message);
+        Assert.True(node.IsEnabled);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryLevelAndReferenceKind))]
+    public async Task Delete_NodeInUse_Throws(string nodeId, bool byInnovation)
+    {
+        await ReferenceLeafAsync(byInnovation);
+        var node = await FetchWithoutIncludesAsync(nodeId);
+        _context.Remove(node);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _context.SaveChangesAsync());
+
+        Assert.Contains($"Cannot delete '{node.Name}' ({nodeId}): it is in use", exception.Message);
+    }
+
+    [Fact]
+    public async Task Delete_NodeInUse_ThroughSynchronousSave_Throws()
+    {
+        await ReferenceLeafAsync(byInnovation: true);
+        _context.Remove(await FetchWithoutIncludesAsync(LeafId));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => _context.SaveChanges());
+
+        Assert.Contains("it is in use", exception.Message);
+    }
+
+    /// <summary>With the references tracked, EF has an opinion of its own; the domain message must still win.</summary>
+    [Fact]
+    public async Task Delete_NodeInUse_WithReferencesLoaded_ThrowsTheSameMessage()
+    {
+        await ReferenceLeafAsync(byInnovation: true);
+        var leaf = await _context.IndustrySubsectors
+            .Include(s => s.TargetingInnovations)
+            .SingleAsync(s => s.Id == LeafId);
+        _context.Remove(leaf);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _context.SaveChangesAsync());
+
+        Assert.Contains("it is in use", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("IND05")]
+    [InlineData("IND05-SS01")]
+    [InlineData("IND05-SS01-SC01")]
+    [InlineData("IND05-SS01-SC01-SB01")]
+    public async Task Disable_NodeInAnUnreferencedBranch_Succeeds(string nodeId)
+    {
+        await ReferenceLeafAsync(byInnovation: true); // a reference in another branch must not block this one
+        var node = await FetchWithoutIncludesAsync(nodeId);
+
+        node.Disable(await _context.GetTaxonomyNodeUsageAsync(nodeId));
+        await _context.SaveChangesAsync();
+
+        _context.ChangeTracker.Clear();
+        Assert.False((await FetchWithoutIncludesAsync(nodeId)).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Delete_UnreferencedSubsector_Succeeds()
+    {
+        const string nodeId = "IND05-SS01-SC01-SB01";
+        _context.Remove(await FetchWithoutIncludesAsync(nodeId));
+
+        await _context.SaveChangesAsync();
+
+        Assert.False(await _context.IndustrySubsectors.AnyAsync(s => s.Id == nodeId));
+    }
+}
+```
+
+**`tests/Innoventity.API.Tests/Integration/Features/Innovations/CreateInnovationTests.cs`** (T023, T056, T057)
+
+```csharp
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Infrastructure.Persistence;
+using Innoventity.API.Tests.TestFixtures;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace Innoventity.API.Tests.Integration.Features.Innovations;
+
+/// <summary>
+/// Integration tests for POST /innovations endpoint (T005, extended for 007-industry-taxonomy)
+/// Tests innovation draft creation with authentication, authorization, and leaf-Subsector targeting.
+/// </summary>
+public class CreateInnovationTests : IDisposable
+{
+    private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly Guid _ideaGeneratorId = new Guid("11111111-1111-1111-1111-111111111111");
+    private readonly Guid _manufacturingActorId = new Guid("22222222-2222-2222-2222-222222222222");
+    private const string TechSubsectorId = "TEST-TECH-SUB";
+    private const string EnergySubsectorId = "TEST-ENRG-SUB";
+    private const string DisabledSubsectorId = "TEST-DISABLED-SUB";
+
+    public CreateInnovationTests()
+    {
+        _factory = CreateFactory();
+        _client = _factory.CreateClient();
+        SeedTestData();
+    }
+
+    private WebApplicationFactory<Program> CreateFactory()
+    {
+        var databaseName = $"TestDb_CreateInnovation_{Guid.NewGuid()}";
+
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((context, config) =>
+                {
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Jwt:SigningKey"] = "DEV-ONLY-KEY-REPLACE-IN-PRODUCTION-VIA-CONFIGURATION-MINIMUM-32-CHARACTERS",
+                        ["Jwt:Issuer"] = "Innoventity",
+                        ["Jwt:Audience"] = "Innoventity.API",
+                        ["Jwt:AccessTokenExpirationMinutes"] = "60",
+                        ["Jwt:RefreshTokenExpirationDays"] = "7"
+                    });
+                });
+
+                builder.ConfigureServices(services =>
+                {
+                    var descriptor = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    services.AddDbContext<AppDbContext>(options =>
+                    {
+                        options.UseInMemoryDatabase(databaseName);
+                    });
+                });
+            });
+    }
+
+    private void SeedTestData()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<Infrastructure.Authentication.PasswordHasher>();
+
+        var ideaGenerator = new Actor(_ideaGeneratorId)
+        {
+            FirstName = "Sarah",
+            LastName = "Chen",
+            Email = "test-generator@innoventity.dev",
+            ActorType = ActorType.IdeaGenerator,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ActivationToken = null,
+            ContactAddress = new Address
+            {
+                Address1 = "123 Test St",
+                City = "Test City",
+                PostCode = "12345",
+                CountryCode = "US"
+            },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(ideaGenerator);
+
+        var manufacturingActor = new Actor(_manufacturingActorId)
+        {
+            FirstName = "John",
+            LastName = "Smith",
+            Email = "test-manufacturing@innoventity.dev",
+            ActorType = ActorType.Manufacturing,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ActivationToken = null,
+            ContactAddress = new Address
+            {
+                Address1 = "456 Factory Lane",
+                City = "Factory City",
+                PostCode = "67890",
+                CountryCode = "US"
+            },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(manufacturingActor);
+
+        // Isolated 4-level taxonomy fixture spanning two different top-level Industries,
+        // plus one disabled leaf, for the targeting/FR-009-rejection tests below.
+        var techIndustry = new Industry("TEST-TECH") { Name = "Test Technology" };
+        var techSuperSector = new IndustrySuperSector("TEST-TECH-SS") { Name = "Test Technology", IndustryId = techIndustry.Id };
+        var techSector = new IndustrySector("TEST-TECH-SC") { Name = "Test Hardware", SuperSectorId = techSuperSector.Id };
+        var techSubsector = new IndustrySubsector(TechSubsectorId) { Name = "Test Computer Hardware", SectorId = techSector.Id };
+
+        var energyIndustry = new Industry("TEST-ENRG") { Name = "Test Energy" };
+        var energySuperSector = new IndustrySuperSector("TEST-ENRG-SS") { Name = "Test Energy", IndustryId = energyIndustry.Id };
+        var energySector = new IndustrySector("TEST-ENRG-SC") { Name = "Test Alternative Energy", SuperSectorId = energySuperSector.Id };
+        var energySubsector = new IndustrySubsector(EnergySubsectorId) { Name = "Test Renewable Equipment", SectorId = energySector.Id };
+        var disabledSubsector = new IndustrySubsector(DisabledSubsectorId) { Name = "Test Disabled Leaf", SectorId = energySector.Id, IsEnabled = false };
+
+        context.AddRange(
+            techIndustry, techSuperSector, techSector, techSubsector,
+            energyIndustry, energySuperSector, energySector, energySubsector, disabledSubsector);
+
+        context.SaveChanges();
+    }
+
+    private async Task<string> GetAccessToken(string email, string actorType, string password = "Test123!@#")
+    {
+        var loginRequest = new { email, actorType, password };
+
+        var response = await _client.PostAsJsonAsync("/auth/login", loginRequest);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            throw new InvalidOperationException($"Login failed with status {response.StatusCode}: {errorContent}");
+        }
+
+        var loginResponse = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return loginResponse.GetProperty("accessToken").GetString()
+            ?? throw new InvalidOperationException("Failed to get access token");
+    }
+
+    /// <summary>
+    /// T005 Test 1: Complete data with valid IdeaGenerator actor returns 201 Created.
+    /// Spec §US2 scenario 1; now targets leaf Subsector IDs instead of flat Industry IDs.
+    /// </summary>
+    [Fact]
+    public async Task CreateInnovation_WithCompleteData_Returns201Created()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var request = new
+        {
+            title = "Quantum Battery Prototype",
+            productType = "Energy Storage Device",
+            researchCategory = "Engineering",
+            researchBackground = "Lithium-air battery leveraging quantum tunneling for enhanced energy density",
+            hasIPR = true,
+            hasRightToUse = true,
+            productDescription = "Next-generation battery technology with 10x energy density",
+            targetMarket = "Electric vehicle manufacturers",
+            targetCustomerType = "B2B",
+            targetSubsectorIds = new[] { TechSubsectorId, EnergySubsectorId }
+        };
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(request), token);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var innovationId = result.GetProperty("innovationId").GetString();
+        var ideaToken = result.GetProperty("ideaToken").GetString();
+        var status = result.GetProperty("status").GetString();
+        var ownerId = result.GetProperty("ownerId").GetString();
+
+        Assert.NotNull(innovationId);
+        Assert.NotNull(ideaToken);
+        Assert.Equal("Draft", status);
+        Assert.Equal(_ideaGeneratorId.ToString(), ownerId);
+        Assert.True(response.Headers.Location?.ToString().Contains($"/innovations/{innovationId}"));
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var savedInnovation = await context.Innovations
+            .Include(i => i.TargetSubsectors)
+            .FirstOrDefaultAsync(i => i.Id == Guid.Parse(innovationId!));
+
+        Assert.NotNull(savedInnovation);
+        Assert.Equal("Quantum Battery Prototype", savedInnovation.IdeaSummary.Title);
+        Assert.Equal(InnovationStatus.Draft, savedInnovation.Status);
+        Assert.Equal(_ideaGeneratorId, savedInnovation.OwnerId);
+        Assert.Equal(2, savedInnovation.TargetSubsectors.Count);
+    }
+
+    /// <summary>
+    /// spec.md US1 Acceptance Scenario 2: Subsectors from two different top-level
+    /// Industries are both retained — targeting is not restricted to one branch (FR-003).
+    /// </summary>
+    [Fact]
+    public async Task CreateInnovation_TargetSubsectors_AcrossDifferentIndustries_AreBothRetained()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var request = new
+        {
+            title = "Cross-Industry Innovation",
+            productType = "Hybrid Device",
+            researchCategory = "Engineering",
+            researchBackground = "Background text with sufficient length for validation purposes here.",
+            hasIPR = true,
+            hasRightToUse = true,
+            targetSubsectorIds = new[] { TechSubsectorId, EnergySubsectorId }
+        };
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(request), token);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var innovationId = Guid.Parse(result.GetProperty("innovationId").GetString()!);
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var saved = await context.Innovations
+            .Include(i => i.TargetSubsectors)
+            .FirstAsync(i => i.Id == innovationId);
+
+        Assert.Equal(2, saved.TargetSubsectors.Count);
+        Assert.Contains(saved.TargetSubsectors, s => s.Id == TechSubsectorId);
+        Assert.Contains(saved.TargetSubsectors, s => s.Id == EnergySubsectorId);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case (reversed clarification): a disabled Subsector ID is rejected
+    /// with 400, regardless of what the picker UI would have shown.
+    /// </summary>
+    [Fact]
+    public async Task CreateInnovation_WithDisabledSubsectorId_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var request = new
+        {
+            title = "Should Be Rejected",
+            productType = "Test",
+            researchCategory = "Engineering",
+            researchBackground = "Background text with sufficient length for validation purposes here.",
+            hasIPR = true,
+            hasRightToUse = true,
+            targetSubsectorIds = new[] { DisabledSubsectorId }
+        };
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(request), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task CreateInnovation_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(new
+        {
+            title = "Should Be Rejected",
+            productType = "Test",
+            researchCategory = "Engineering",
+            researchBackground = "Background",
+            hasIPR = true,
+            hasRightToUse = true,
+            targetSubsectorIds = new[] { leafId }
+        }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("targetSubsectorIds")[0].GetString());
+    }
+
+    /// <summary>Contract: an unknown Subsector ID is rejected with 400 rather than silently dropped.</summary>
+    [Fact]
+    public async Task CreateInnovation_WithUnknownSubsectorId_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var request = new
+        {
+            title = "Should Be Rejected",
+            productType = "Test",
+            researchCategory = "Engineering",
+            researchBackground = "Background text with sufficient length for validation purposes here.",
+            hasIPR = true,
+            hasRightToUse = true,
+            targetSubsectorIds = new[] { TechSubsectorId, "NO-SUCH-SUBSECTOR" }
+        };
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(request), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>Every request field ends up in its own property, and IPR becomes a readable status.</summary>
+    [Fact]
+    public async Task CreateInnovation_StoresEveryField()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var saved = await CreateAndReload(token, new
+        {
+            title = "T", productType = "PT", researchCategory = "naturalscience", researchBackground = "RB",
+            hasIPR = true, hasRightToUse = true,
+            productDescription = "PD", technologyDescription = "TD", productAdvantages = "PA",
+            developmentPhase = "DPh", developmentProcess = "DPr", targetBeneficiaries = "TB",
+            productKeywords = "PK", advantageKeywords = "AK",
+            targetMarket = "TM", targetCustomerBase = "TCB", targetCustomerType = "B2G",
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m,
+            partnersNeeded = new[] { "RD", "Investor" }
+        });
+
+        Assert.Equal(("T", "PT", ResearchCategory.NaturalScience, "RB", "Patent Pending"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("PD", "TD", "PA", "DPh", "DPr", "TB", "PK", "AK"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("TM", "TCB", "B2G", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD,Investor", saved.CollaborationRequirement.PartnersNeeded);
+        Assert.NotEqual(Guid.Empty, saved.IdeaToken);
+        Assert.Null(saved.SubmittedAt);
+    }
+
+    /// <summary>A draft may leave out everything optional; it is stored blank, never as null or a guess.</summary>
+    [Fact]
+    public async Task CreateInnovation_OmittedOptionalFields_AreStoredBlank()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var saved = await CreateAndReload(token, new
+        {
+            title = "T", productType = "PT", researchCategory = "Management", researchBackground = "RB",
+            hasIPR = false, hasRightToUse = true, partnersNeeded = Array.Empty<string>()
+        });
+
+        Assert.Equal("None", saved.IdeaSummary.IprStatus);
+        Assert.All(
+            new[]
+            {
+                saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+                saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+                saved.Product.ProductKeywords, saved.Product.AdvantageKeywords,
+                saved.Market.TargetMarket, saved.Market.TargetCustomerBase
+            },
+            value => Assert.Equal(string.Empty, value));
+        Assert.Equal("B2B", saved.Market.TargetCustomerType);
+        Assert.Null(saved.Market.RelevantMarketSize);
+        Assert.Null(saved.CollaborationRequirement.PartnersNeeded);
+        Assert.Empty(saved.TargetSubsectors);
+    }
+
+    [Fact]
+    public async Task CreateInnovation_UnknownResearchCategory_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(new
+        {
+            title = "T", productType = "PT", researchCategory = "Astrology", researchBackground = "RB",
+            hasIPR = false, hasRightToUse = true
+        }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Must be one of: Management, Engineering, NaturalScience",
+            problem.GetProperty("errors").GetProperty("researchCategory")[0].GetString());
+    }
+
+    /// <summary>A token outlives its account: once the actor is gone, the token no longer authorizes anything.</summary>
+    [Fact]
+    public async Task CreateInnovation_ActorNoLongerExists_Returns401()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.Actors.Remove(await context.Actors.SingleAsync(a => a.Id == _ideaGeneratorId));
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(new
+        {
+            title = "T", productType = "PT", researchCategory = "Management", researchBackground = "RB",
+            hasIPR = false, hasRightToUse = true
+        }), token);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Unauthorized", problem.GetProperty("title").GetString());
+        Assert.Equal("Actor not found.", problem.GetProperty("detail").GetString());
+    }
+
+    private async Task<Innovation> CreateAndReload(string token, object body)
+    {
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(body), token);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("innovationId").GetGuid();
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Innovations.Include(i => i.TargetSubsectors).AsNoTracking().SingleAsync(i => i.Id == id);
+    }
+
+    /// <summary>
+    /// T005 Test 2: Unauthenticated request returns 401 Unauthorized.
+    /// Spec §US2 scenario 4.
+    /// </summary>
+    [Fact]
+    public async Task CreateInnovation_Unauthenticated_Returns401()
+    {
+        var request = new
+        {
+            title = "Test Innovation",
+            productType = "Test Product",
+            researchCategory = "Engineering",
+            researchBackground = "Test background with sufficient length for validation",
+            hasIPR = true,
+            hasRightToUse = true
+        };
+
+        var response = await _client.PostAsJsonAsync("/innovations", request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    /// <summary>
+    /// T005 Test 3: Wrong actor type (not IdeaGenerator) returns 403 Forbidden.
+    /// Spec §US2 authorization requirement.
+    /// </summary>
+    [Fact]
+    public async Task CreateInnovation_WrongActorType_Returns403()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var request = new
+        {
+            title = "Test Innovation",
+            productType = "Test Product",
+            researchCategory = "Engineering",
+            researchBackground = "Test background with sufficient length for validation",
+            hasIPR = true,
+            hasRightToUse = true
+        };
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(request), token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        var problemDetails = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problemDetails.GetProperty("title").GetString());
+        var detail = problemDetails.GetProperty("detail").GetString();
+        Assert.Contains("Idea Generator", detail);
+    }
+
+    /// <summary>
+    /// T005 Test 4: Missing required fields returns error response.
+    /// Spec §US2 validation requirements.
+    /// </summary>
+    [Fact]
+    public async Task CreateInnovation_MissingRequiredFields_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var request = new
+        {
+            hasIPR = true,
+            hasRightToUse = true
+        };
+
+        var response = await _client.PostWithAuthAsync("/innovations", JsonContent.Create(request), token);
+
+        Assert.True(
+            response.StatusCode == HttpStatusCode.BadRequest ||
+            response.StatusCode == HttpStatusCode.InternalServerError,
+            $"Expected 400 or 500, got {response.StatusCode}");
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+}
+```
+
+**`tests/Innoventity.API.Tests/Integration/Features/Innovations/ListInnovationsTests.cs`** (T031, T040, T053, T056, T059)
+
+```csharp
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Innovations;
+using Innoventity.API.Infrastructure.Persistence;
+using Innoventity.API.Tests.TestFixtures;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Innoventity.API.Tests.Integration.Features.Innovations;
+
+/// <summary>
+/// Integration tests for GET /innovations endpoint (T008, extended for 007-industry-taxonomy FR-005)
+/// Tests innovation discovery with taxonomy-node filtering, pagination, and the empty-results state.
+/// </summary>
+public class ListInnovationsTests : IDisposable
+{
+    private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly Guid _ideaGeneratorId = new Guid("11111111-1111-1111-1111-111111111111");
+    private readonly Guid _manufacturingActorId = new Guid("22222222-2222-2222-2222-222222222222");
+    private readonly Guid _innovation1Id = new Guid("33333333-3333-3333-3333-333333333333");
+    private readonly Guid _innovation2Id = new Guid("44444444-4444-4444-4444-444444444444");
+    private readonly Guid _innovation3Id = new Guid("55555555-5555-5555-5555-555555555555");
+    private readonly Guid _draftInnovationId = new Guid("66666666-6666-6666-6666-666666666666");
+
+    // Isolated taxonomy fixture: Industry A has two sibling leaf Subsectors (SubA1, SubA2)
+    // under one Sector; Industry B and C each have one unused/other leaf.
+    private const string IndustryAId = "TEST-A-IND";
+    private const string SectorAId = "TEST-A-SC";
+    private const string SubA1Id = "TEST-A-SUB1"; // targeted by innovation1 + innovation2
+    private const string SubA2Id = "TEST-A-SUB2"; // targeted by innovation3 (sibling of SubA1)
+    private const string IndustryBId = "TEST-B-IND";
+    private const string SubB1Id = "TEST-B-SUB1"; // targeted by innovation1 (cross-industry, FR-003)
+    private const string IndustryCId = "TEST-C-IND";
+    private const string SubC1Id = "TEST-C-SUB1"; // targeted by nothing — empty-results case
+
+    public ListInnovationsTests()
+    {
+        _factory = CreateFactory();
+        _client = _factory.CreateClient();
+        SeedTestData();
+    }
+
+    private WebApplicationFactory<Program> CreateFactory()
+    {
+        var databaseName = $"TestDb_ListInnovations_{Guid.NewGuid()}";
+
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((context, config) =>
+                {
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Jwt:SigningKey"] = "DEV-ONLY-KEY-REPLACE-IN-PRODUCTION-VIA-CONFIGURATION-MINIMUM-32-CHARACTERS",
+                        ["Jwt:Issuer"] = "Innoventity",
+                        ["Jwt:Audience"] = "Innoventity.API",
+                        ["Jwt:AccessTokenExpirationMinutes"] = "60",
+                        ["Jwt:RefreshTokenExpirationDays"] = "7"
+                    });
+                });
+
+                builder.ConfigureServices(services =>
+                {
+                    var descriptor = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    services.AddDbContext<AppDbContext>(options =>
+                    {
+                        options.UseInMemoryDatabase(databaseName);
+                    });
+                });
+            });
+    }
+
+    private void SeedTestData()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<Infrastructure.Authentication.PasswordHasher>();
+
+        var ideaGenerator = new Actor(_ideaGeneratorId)
+        {
+            FirstName = "Sarah",
+            LastName = "Chen",
+            Email = "test-generator@innoventity.dev",
+            ActorType = ActorType.IdeaGenerator,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ActivationToken = null,
+            ContactAddress = new Address { Address1 = "123 Test St", City = "Test City", PostCode = "12345", CountryCode = "US" },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(ideaGenerator);
+
+        var manufacturingActor = new Actor(_manufacturingActorId)
+        {
+            FirstName = "John",
+            LastName = "Doe",
+            Email = "test-manufacturing@innoventity.dev",
+            ActorType = ActorType.Manufacturing,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ActivationToken = null,
+            ContactAddress = new Address { Address1 = "456 Factory Rd", City = "Manufacturing City", PostCode = "54321", CountryCode = "US" },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(manufacturingActor);
+
+        var industryA = new Industry(IndustryAId) { Name = "Test Industry A" };
+        var superSectorA = new IndustrySuperSector("TEST-A-SS") { Name = "Test SuperSector A", IndustryId = IndustryAId };
+        var sectorA = new IndustrySector(SectorAId) { Name = "Test Sector A", SuperSectorId = superSectorA.Id };
+        var subA1 = new IndustrySubsector(SubA1Id) { Name = "Test Sub A1", SectorId = SectorAId };
+        var subA2 = new IndustrySubsector(SubA2Id) { Name = "Test Sub A2", SectorId = SectorAId };
+
+        var industryB = new Industry(IndustryBId) { Name = "Test Industry B" };
+        var superSectorB = new IndustrySuperSector("TEST-B-SS") { Name = "Test SuperSector B", IndustryId = IndustryBId };
+        var sectorB = new IndustrySector("TEST-B-SC") { Name = "Test Sector B", SuperSectorId = superSectorB.Id };
+        var subB1 = new IndustrySubsector(SubB1Id) { Name = "Test Sub B1", SectorId = sectorB.Id };
+
+        var industryC = new Industry(IndustryCId) { Name = "Test Industry C" };
+        var superSectorC = new IndustrySuperSector("TEST-C-SS") { Name = "Test SuperSector C", IndustryId = IndustryCId };
+        var sectorC = new IndustrySector("TEST-C-SC") { Name = "Test Sector C", SuperSectorId = superSectorC.Id };
+        var subC1 = new IndustrySubsector(SubC1Id) { Name = "Test Sub C1", SectorId = sectorC.Id };
+
+        context.AddRange(
+            industryA, superSectorA, sectorA, subA1, subA2,
+            industryB, superSectorB, sectorB, subB1,
+            industryC, superSectorC, sectorC, subC1);
+
+        var innovation1 = new Innovation(_innovation1Id)
+        {
+            IdeaToken = Guid.NewGuid(),
+            OwnerId = _ideaGeneratorId,
+            IdeaSummary = new IdeaSummary
+            {
+                Title = "Quantum Battery Prototype",
+                ProductType = "Energy Storage Device",
+                ResearchBackground = "Lithium-air battery leveraging quantum tunneling",
+                ResearchCategory = ResearchCategory.Engineering,
+                IprStatus = "Patent Pending"
+            },
+            Product = new Product
+            {
+                ProductDescription = "Next-generation battery technology",
+                TechnologyDescription = "Quantum-enhanced battery materials",
+                TargetBeneficiaries = "EV manufacturers and renewable energy storage providers",
+                ProductAdvantages = "High energy density",
+                DevelopmentPhase = "Prototype",
+                DevelopmentProcess = "R&D phase",
+                ProductKeywords = "battery, quantum, energy",
+                AdvantageKeywords = "efficient, high-capacity"
+            },
+            Market = new Market { TargetMarket = "EV manufacturers", TargetCustomerBase = "Automotive OEMs", TargetCustomerType = "B2B" },
+            CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "RD,Manufacturing" },
+            Status = InnovationStatus.Published,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-5),
+            SubmittedAt = DateTimeOffset.UtcNow.AddDays(-4)
+        };
+        innovation1.TargetSubsectors.Add(subA1); // FR-003: spans two top-level Industries
+        innovation1.TargetSubsectors.Add(subB1);
+        context.Innovations.Add(innovation1);
+
+        var innovation2 = new Innovation(_innovation2Id)
+        {
+            IdeaToken = Guid.NewGuid(),
+            OwnerId = _ideaGeneratorId,
+            IdeaSummary = new IdeaSummary
+            {
+                Title = "Smart Circuit Optimizer",
+                ProductType = "Electronic Component",
+                ResearchBackground = "AI-powered circuit design optimization for reduced power consumption",
+                ResearchCategory = ResearchCategory.Engineering,
+                IprStatus = "Patent Pending"
+            },
+            Product = new Product
+            {
+                ProductDescription = "Circuit optimization software",
+                TechnologyDescription = "AI-powered circuit design optimization",
+                TargetBeneficiaries = "Electronics manufacturers and circuit designers",
+                ProductAdvantages = "Reduces power by 30%",
+                DevelopmentPhase = "Beta",
+                DevelopmentProcess = "Software development",
+                ProductKeywords = "circuit, AI, optimization",
+                AdvantageKeywords = "efficient, smart"
+            },
+            Market = new Market { TargetMarket = "Electronics manufacturers", TargetCustomerBase = "Circuit designers", TargetCustomerType = "B2B" },
+            CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "SalesMarketing" },
+            Status = InnovationStatus.Published,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-3),
+            SubmittedAt = DateTimeOffset.UtcNow.AddDays(-2)
+        };
+        innovation2.TargetSubsectors.Add(subA1);
+        context.Innovations.Add(innovation2);
+
+        var innovation3 = new Innovation(_innovation3Id)
+        {
+            IdeaToken = Guid.NewGuid(),
+            OwnerId = _ideaGeneratorId,
+            IdeaSummary = new IdeaSummary
+            {
+                Title = "Rapid Diagnostic Test Kit",
+                ProductType = "Medical Device",
+                ResearchBackground = "Novel biomarker detection for early disease diagnosis",
+                ResearchCategory = ResearchCategory.NaturalScience,
+                IprStatus = "Patent Pending"
+            },
+            Product = new Product
+            {
+                ProductDescription = "Point-of-care diagnostic device",
+                TechnologyDescription = "Novel biomarker detection technology",
+                TargetBeneficiaries = "Healthcare providers, hospitals, and patients",
+                ProductAdvantages = "Results in 5 minutes",
+                DevelopmentPhase = "Clinical trials",
+                DevelopmentProcess = "FDA approval process",
+                ProductKeywords = "diagnostic, rapid, biomarker",
+                AdvantageKeywords = "fast, accurate"
+            },
+            Market = new Market { TargetMarket = "Healthcare providers", TargetCustomerBase = "Hospitals and clinics", TargetCustomerType = "B2B" },
+            CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "Investor" },
+            Status = InnovationStatus.Published,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-2),
+            SubmittedAt = DateTimeOffset.UtcNow.AddDays(-1)
+        };
+        innovation3.TargetSubsectors.Add(subA2); // sibling leaf of subA1, same Sector A
+        context.Innovations.Add(innovation3);
+
+        var draftInnovation = new Innovation(_draftInnovationId)
+        {
+            IdeaToken = Guid.NewGuid(),
+            OwnerId = _ideaGeneratorId,
+            IdeaSummary = new IdeaSummary
+            {
+                Title = "Draft Innovation - Should Not Appear",
+                ProductType = "Draft Product",
+                ResearchBackground = "This is still a draft",
+                ResearchCategory = ResearchCategory.Management,
+                IprStatus = "None"
+            },
+            Product = new Product
+            {
+                ProductDescription = "Draft description",
+                TechnologyDescription = "Draft technology",
+                TargetBeneficiaries = "Draft beneficiaries",
+                ProductAdvantages = "Draft advantages",
+                DevelopmentPhase = "Concept",
+                DevelopmentProcess = "Planning",
+                ProductKeywords = "draft",
+                AdvantageKeywords = "none"
+            },
+            Market = new Market { TargetMarket = "TBD", TargetCustomerBase = "TBD", TargetCustomerType = "B2B" },
+            CollaborationRequirement = new CollaborationRequirement(),
+            Status = InnovationStatus.Draft,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            SubmittedAt = null
+        };
+        context.Innovations.Add(draftInnovation);
+
+        context.SaveChanges();
+    }
+
+    private async Task<string> GetAccessToken(string email, string actorType, string password = "Test123!@#")
+    {
+        var loginRequest = new { email, actorType, password };
+
+        var response = await _client.PostAsJsonAsync("/auth/login", loginRequest);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            throw new InvalidOperationException($"Login failed with status {response.StatusCode}: {errorContent}");
+        }
+
+        var loginResponse = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return loginResponse.GetProperty("accessToken").GetString()
+            ?? throw new InvalidOperationException("Failed to get access token");
+    }
+
+    [Fact]
+    public async Task ListInnovations_NoFilter_ReturnsAllPublished()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var items = root.GetProperty("items");
+        Assert.Equal(3, items.GetArrayLength());
+
+        foreach (var item in items.EnumerateArray())
+        {
+            Assert.Equal("Published", item.GetProperty("status").GetString());
+        }
+    }
+
+    /// <summary>
+    /// FR-005: filtering by a non-leaf node (Industry A) includes every innovation
+    /// targeting any descendant Subsector (SubA1 or SubA2) at any depth.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_FilterByTaxonomyNode_Industry_ReturnsAllDescendantMatches()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?taxonomyNodeId={IndustryAId}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var items = root.GetProperty("items");
+        Assert.Equal(3, items.GetArrayLength()); // innovation1, innovation2 (SubA1) + innovation3 (SubA2)
+    }
+
+    /// <summary>FR-005 / SC-002: the two intermediate levels resolve to exactly their own branch.</summary>
+    [Theory]
+    [InlineData("TEST-A-SS", 3)]
+    [InlineData(SectorAId, 3)]
+    [InlineData("TEST-B-SS", 1)]
+    [InlineData("TEST-B-SC", 1)]
+    [InlineData("NO-SUCH-NODE", 0)]
+    public async Task ListInnovations_FilterByTaxonomyNode_IntermediateLevels(string nodeId, int expectedCount)
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?taxonomyNodeId={nodeId}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(expectedCount, root.GetProperty("totalCount").GetInt32());
+    }
+
+    /// <summary>
+    /// FR-005: filtering by one specific leaf Subsector (SubA1) returns only innovations
+    /// targeting that exact Subsector — excludes innovation3, which targets sibling SubA2.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_FilterByTaxonomyNode_ExactLeafSubsector_ExcludesSiblingLeaf()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?taxonomyNodeId={SubA1Id}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var items = root.GetProperty("items");
+        Assert.Equal(2, items.GetArrayLength());
+
+        var ids = items.EnumerateArray().Select(i => i.GetProperty("innovationId").GetString()).ToList();
+        Assert.Contains(_innovation1Id.ToString(), ids);
+        Assert.Contains(_innovation2Id.ToString(), ids);
+        Assert.DoesNotContain(_innovation3Id.ToString(), ids);
+    }
+
+    /// <summary>
+    /// spec.md US2 Acceptance Scenario 3: a filter with no matching innovations returns
+    /// the empty-results state (empty list, 200 OK), not an error.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_FilterByTaxonomyNode_NoMatches_ReturnsEmptyListNotError()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?taxonomyNodeId={SubC1Id}", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var items = root.GetProperty("items");
+        Assert.Equal(0, items.GetArrayLength());
+        Assert.Equal(0, root.GetProperty("totalCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task ListInnovations_FilterByResearchCategory_ReturnsMatched()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations?researchCategory=Engineering", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var items = root.GetProperty("items");
+        Assert.Equal(2, items.GetArrayLength());
+
+        foreach (var item in items.EnumerateArray())
+        {
+            Assert.Equal("Engineering", item.GetProperty("ideaSummary").GetProperty("researchCategory").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task ListInnovations_Pagination_ReturnsCorrectPage()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var responsePage1 = await _client.GetWithAuthAsync("/innovations?page=1&pageSize=2", token);
+        var rootPage1 = JsonDocument.Parse(await responsePage1.Content.ReadAsStringAsync()).RootElement;
+
+        var responsePage2 = await _client.GetWithAuthAsync("/innovations?page=2&pageSize=2", token);
+        var rootPage2 = JsonDocument.Parse(await responsePage2.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal(HttpStatusCode.OK, responsePage1.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, responsePage2.StatusCode);
+
+        var itemsPage1 = rootPage1.GetProperty("items");
+        var itemsPage2 = rootPage2.GetProperty("items");
+
+        Assert.Equal(2, itemsPage1.GetArrayLength());
+        Assert.Equal(1, itemsPage2.GetArrayLength());
+
+        var id1 = itemsPage1[0].GetProperty("innovationId").GetString();
+        var id2Page2 = itemsPage2[0].GetProperty("innovationId").GetString();
+        Assert.NotEqual(id1, id2Page2);
+
+        Assert.Equal(3, rootPage1.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, rootPage1.GetProperty("page").GetInt32());
+        Assert.Equal(2, rootPage1.GetProperty("pageSize").GetInt32());
+    }
+
+    /// <summary>The OpenAPI contract gives page and pageSize a minimum of 1.</summary>
+    [Theory]
+    [InlineData("page=0", "page")]
+    [InlineData("page=-1", "page")]
+    [InlineData("pageSize=0", "pageSize")]
+    [InlineData("pageSize=-5", "pageSize")]
+    public async Task ListInnovations_PagingBelowMinimum_Returns400NamingTheParameter(string query, string parameter)
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?{query}", token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal($"{parameter} must be 1 or greater.", errors.GetProperty(parameter)[0].GetString());
+        Assert.Single(errors.EnumerateObject());
+    }
+
+    [Fact]
+    public async Task ListInnovations_PagingAtMinimum_IsAccepted()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations?page=1&pageSize=1", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var list = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var item = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(_innovation3Id, item.GetProperty("innovationId").GetGuid()); // the most recent one
+        Assert.Equal(3, list.GetProperty("totalCount").GetInt32());
+    }
+
+    /// <summary>
+    /// SC-002, zero missing matches: innovations published at the same instant still come back in
+    /// one fixed order, so walking the pages meets each of them exactly once.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_SameSubmittedAt_PagesFollowAUniqueOrder()
+    {
+        var publishedAt = DateTimeOffset.UtcNow;
+        var ids = Enumerable.Range(1, 5).Select(n => new Guid($"77777777-7777-7777-7777-77777777777{n}")).ToList();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var leaf = await context.IndustrySubsectors.SingleAsync(s => s.Id == SubC1Id);
+            foreach (var id in Enumerable.Reverse(ids)) // stored in the opposite order to the expected one
+            {
+                context.Innovations.Add(new Innovation(id)
+                {
+                    IdeaToken = Guid.NewGuid(),
+                    OwnerId = _ideaGeneratorId,
+                    IdeaSummary = new IdeaSummary
+                    {
+                        Title = $"Same Instant {id}", ProductType = "P", ResearchBackground = "B",
+                        ResearchCategory = ResearchCategory.Management, IprStatus = "None"
+                    },
+                    Product = new Product
+                    {
+                        ProductDescription = "d", TechnologyDescription = "d", TargetBeneficiaries = "d",
+                        ProductAdvantages = "d", DevelopmentPhase = "d", DevelopmentProcess = "d",
+                        ProductKeywords = "d", AdvantageKeywords = "d"
+                    },
+                    Market = new Market { TargetMarket = "m", TargetCustomerBase = "m", TargetCustomerType = "B2B" },
+                    CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "RD" },
+                    Status = InnovationStatus.Published,
+                    CreatedAt = publishedAt,
+                    SubmittedAt = publishedAt,
+                    TargetSubsectors = new List<IndustrySubsector> { leaf }
+                });
+            }
+            await context.SaveChangesAsync();
+        }
+
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+        var seen = new List<Guid>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var response = await _client.GetWithAuthAsync(
+                $"/innovations?taxonomyNodeId={SubC1Id}&page={page}&pageSize=2", token);
+            var list = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(page, list.GetProperty("page").GetInt32());
+            seen.AddRange(list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("innovationId").GetGuid()));
+        }
+
+        Assert.Equal(ids, seen);
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+    /// deserializing fails if the endpoint and its published contract drift apart.
+    /// </summary>
+    [Fact]
+    public async Task ListInnovations_Body_MatchesTheDeclaredResponseType()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations", token);
+        var list = await response.Content.ReadFromJsonAsync<ListInnovationsResponse>();
+
+        Assert.Equal(1, list!.Page);
+        Assert.Equal(20, list.PageSize);
+        Assert.Equal([_innovation3Id, _innovation2Id, _innovation1Id], list.Items.Select(i => i.InnovationId));
+        var item = list.Items[^1];
+        Assert.Equal(new IdeaSummaryResponse("Quantum Battery Prototype", "Energy Storage Device", "Engineering"), item.IdeaSummary);
+        Assert.Equal("Published", item.Status);
+        Assert.NotNull(item.SubmittedAt);
+        Assert.Equal(
+            new OwnerInfo { ActorId = _ideaGeneratorId, FirstName = "Sarah", LastName = "Chen", DisplayName = "Sarah Chen" },
+            item.Owner);
+        Assert.Equal(["Test Sub A1", "Test Sub B1"], item.TargetSubsectors.Order());
+        Assert.Equal(["RD", "Manufacturing"], item.PartnersNeeded);
+    }
+
+    /// <summary>An unrecognised category is ignored, and a recognised one matches in any letter case.</summary>
+    [Theory]
+    [InlineData("naturalscience", 1)]
+    [InlineData("NoSuchCategory", 3)]
+    public async Task ListInnovations_ResearchCategory_IgnoresCaseAndUnknownValues(string category, int expectedCount)
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync($"/innovations?researchCategory={category}", token);
+
+        var list = await response.Content.ReadFromJsonAsync<ListInnovationsResponse>();
+        Assert.Equal(expectedCount, list!.TotalCount);
+    }
+
+    [Fact]
+    public async Task ListMatchingInnovations_ReturnsOnlyPublished_WithEveryField()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var leaf = await context.IndustrySubsectors.SingleAsync(s => s.Id == SubB1Id);
+            var draft = await context.Innovations.SingleAsync(i => i.Id == _draftInnovationId);
+            draft.TargetSubsectors.Add(leaf);
+            var actor = await context.Actors.SingleAsync(a => a.Id == _manufacturingActorId);
+            actor.AffiliatedSubsectors.Add(leaf);
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations/matching", token);
+
+        var match = Assert.Single((await response.Content.ReadFromJsonAsync<List<MatchingInnovationResponse>>())!);
+        Assert.Equal(_innovation1Id, match.InnovationId);
+        Assert.Equal("Quantum Battery Prototype", match.Title);
+        Assert.Equal("Energy Storage Device", match.ProductType);
+        Assert.Equal(["Test Sub A1", "Test Sub B1"], match.TargetSubsectors.Order());
+    }
+
+    /// <summary>FR-008: matching returns published innovations whose target Subsectors intersect the actor's affiliations.</summary>
+    [Fact]
+    public async Task ListMatchingInnovations_WithAffiliation_ReturnsIntersectingInnovations()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var actor = await context.Actors
+                .Include(a => a.AffiliatedSubsectors)
+                .FirstAsync(a => a.Id == _manufacturingActorId);
+            var subsector = await context.Set<IndustrySubsector>().FirstAsync(s => s.Id == SubA1Id);
+            actor.AffiliatedSubsectors.Add(subsector);
+            context.SaveChanges();
+        }
+
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations/matching", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(2, root.GetArrayLength()); // innovation1 + innovation2 target SubA1
+
+        var submitted = root.EnumerateArray().Select(i => i.GetProperty("submittedAt").GetDateTimeOffset()).ToList();
+        Assert.True(submitted[0] > submitted[1], "newest match should come first");
+        Assert.All(root.EnumerateArray(), i => Assert.Equal("Sarah Chen", i.GetProperty("ownerDisplayName").GetString()));
+    }
+
+    /// <summary>spec.md US4 Acceptance Scenario 2: no declared affiliations yields an empty list, not an error.</summary>
+    [Fact]
+    public async Task ListMatchingInnovations_NoAffiliations_ReturnsEmptyList()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var response = await _client.GetWithAuthAsync("/innovations/matching", token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(0, root.GetArrayLength());
+    }
+
+    /// <summary>FR-008: matching is restricted to the same eligible partner types as affiliation itself.</summary>
+    [Fact]
+    public async Task ListMatchingInnovations_IneligibleActorType_Returns403()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.GetWithAuthAsync("/innovations/matching", token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "Only Manufacturing, Sales & Marketing, and R&D actors can view matching innovations.",
+            problem.GetProperty("detail").GetString());
+    }
+
+    /// <summary>
+    /// SC-003: a freshly-updated affiliation is reflected in the very next matching
+    /// request with no stale results.
+    /// </summary>
+    [Fact]
+    public async Task ListMatchingInnovations_AfterAffiliationUpdate_ReflectsChangeImmediately()
+    {
+        var token = await GetAccessToken("test-manufacturing@innoventity.dev", "Manufacturing");
+
+        var beforeResponse = await _client.GetWithAuthAsync("/innovations/matching", token);
+        var beforeRoot = JsonDocument.Parse(await beforeResponse.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(0, beforeRoot.GetArrayLength());
+
+        var putResponse = await _client.PutWithAuthAsync(
+            "/actors/me/industry-affiliations",
+            JsonContent.Create(new { subsectorIds = new[] { SubA1Id } }),
+            token);
+        Assert.Equal(HttpStatusCode.OK, putResponse.StatusCode);
+
+        var afterResponse = await _client.GetWithAuthAsync("/innovations/matching", token);
+        var afterRoot = JsonDocument.Parse(await afterResponse.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(2, afterRoot.GetArrayLength());
+    }
+
+    public void Dispose()
+    {
+        _client?.Dispose();
+        _factory?.Dispose();
+    }
+}
+```
+
+**`tests/Innoventity.API.Tests/Integration/Features/Innovations/UpdateInnovationTests.cs`** (T023, T056, T057, T059)
+
+```csharp
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Innovations;
+using Innoventity.API.Infrastructure.Persistence;
+using Innoventity.API.Tests.TestFixtures;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace Innoventity.API.Tests.Integration.Features.Innovations;
+
+/// <summary>
+/// Integration tests for PUT /innovations/{id} endpoint (T006)
+/// Tests innovation draft update with ownership and status validation
+/// </summary>
+public class UpdateInnovationTests : IDisposable
+{
+    private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly Guid _ideaGeneratorId = new Guid("11111111-1111-1111-1111-111111111111");
+    private readonly Guid _otherIdeaGeneratorId = new Guid("33333333-3333-3333-3333-333333333333");
+    private readonly Guid _draftInnovationId = new Guid("44444444-4444-4444-4444-444444444444");
+    private readonly Guid _publishedInnovationId = new Guid("55555555-5555-5555-5555-555555555555");
+
+    public UpdateInnovationTests()
+    {
+        _factory = CreateFactory();
+        _client = _factory.CreateClient();
+        SeedTestData();
+    }
+
+    private WebApplicationFactory<Program> CreateFactory()
+    {
+        // Generate unique database name once for this factory instance (T002 fix)
+        var databaseName = $"TestDb_UpdateInnovation_{Guid.NewGuid()}";
+
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((context, config) =>
+                {
+                    // Add JWT configuration matching appsettings.Development.json (T003 fix)
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Jwt:SigningKey"] = "DEV-ONLY-KEY-REPLACE-IN-PRODUCTION-VIA-CONFIGURATION-MINIMUM-32-CHARACTERS",
+                        ["Jwt:Issuer"] = "Innoventity",
+                        ["Jwt:Audience"] = "Innoventity.API",
+                        ["Jwt:AccessTokenExpirationMinutes"] = "60",
+                        ["Jwt:RefreshTokenExpirationDays"] = "7"
+                    });
+                });
+
+                builder.ConfigureServices(services =>
+                {
+                    // Remove existing DbContext registration
+                    var descriptor = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    // Add in-memory database with unique name for isolation (captured in closure - T002)
+                    services.AddDbContext<AppDbContext>(options =>
+                    {
+                        options.UseInMemoryDatabase(databaseName);
+                    });
+                });
+            });
+    }
+
+    private void SeedTestData()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<Infrastructure.Authentication.PasswordHasher>();
+
+        // Seed first Idea Generator actor (owner)
+        var ideaGenerator = new Actor(_ideaGeneratorId)
+        {
+            FirstName = "Sarah",
+            LastName = "Chen",
+            Email = "test-generator@innoventity.dev",
+            ActorType = ActorType.IdeaGenerator,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ActivationToken = null,
+            ContactAddress = new Address
+            {
+                Address1 = "123 Test St",
+                City = "Test City",
+                PostCode = "12345",
+                CountryCode = "US"
+            },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(ideaGenerator);
+
+        // Seed second Idea Generator actor (non-owner)
+        var otherIdeaGenerator = new Actor(_otherIdeaGeneratorId)
+        {
+            FirstName = "John",
+            LastName = "Doe",
+            Email = "other-generator@innoventity.dev",
+            ActorType = ActorType.IdeaGenerator,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = passwordHasher.HashPassword("Test123!@#"),
+            PasswordSalt = "somesalt",
+            ActivationToken = null,
+            ContactAddress = new Address
+            {
+                Address1 = "456 Other St",
+                City = "Other City",
+                PostCode = "54321",
+                CountryCode = "US"
+            },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        context.Actors.Add(otherIdeaGenerator);
+
+        // Seed draft innovation (owned by first actor)
+        var draftInnovation = new Innovation(_draftInnovationId)
+        {
+            IdeaToken = Guid.NewGuid(),
+            OwnerId = _ideaGeneratorId,
+            IdeaSummary = new IdeaSummary
+            {
+                Title = "Original Draft Title",
+                ProductType = "Energy Storage Device",
+                ResearchBackground = "Original research background",
+                ResearchCategory = ResearchCategory.Engineering,
+                IprStatus = "Patent Pending"
+            },
+            Product = new Product
+            {
+                ProductDescription = "Original product description",
+                TechnologyDescription = "Advanced battery technology with enhanced energy storage capabilities",
+                ProductAdvantages = "Energy efficient",
+                DevelopmentPhase = "Prototype",
+                DevelopmentProcess = "In-house R&D",
+                TargetBeneficiaries = "Electric vehicle manufacturers and energy storage providers",
+                ProductKeywords = "battery, energy",
+                AdvantageKeywords = "efficient, sustainable"
+            },
+            Market = new Market
+            {
+                TargetMarket = "EV manufacturers",
+                TargetCustomerBase = "Corporate",
+                TargetCustomerType = "B2B"
+            },
+            CollaborationRequirement = new CollaborationRequirement(),
+            Status = InnovationStatus.Draft,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            SubmittedAt = null
+        };
+        context.Innovations.Add(draftInnovation);
+
+        // Seed published innovation (owned by first actor)
+        var publishedInnovation = new Innovation(_publishedInnovationId)
+        {
+            IdeaToken = Guid.NewGuid(),
+            OwnerId = _ideaGeneratorId,
+            IdeaSummary = new IdeaSummary
+            {
+                Title = "Published Innovation",
+                ProductType = "Medical Device",
+                ResearchBackground = "Published research background",
+                ResearchCategory = ResearchCategory.NaturalScience,
+                IprStatus = "Patent Pending"
+            },
+            Product = new Product
+            {
+                ProductDescription = "Published product description",
+                TechnologyDescription = "Advanced medical device technology for improved patient outcomes",
+                ProductAdvantages = "Health improving",
+                DevelopmentPhase = "Clinical trials",
+                DevelopmentProcess = "FDA approved process",
+                TargetBeneficiaries = "Healthcare providers, hospitals, and patients",
+                ProductKeywords = "medical, healthcare",
+                AdvantageKeywords = "safe, effective"
+            },
+            Market = new Market
+            {
+                TargetMarket = "Healthcare providers",
+                TargetCustomerBase = "Hospitals",
+                TargetCustomerType = "B2B"
+            },
+            CollaborationRequirement = new CollaborationRequirement
+            {
+                PartnersNeeded = "SalesMarketing"
+            },
+            Status = InnovationStatus.Published,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-2),
+            SubmittedAt = DateTimeOffset.UtcNow.AddDays(-1)
+        };
+        context.Innovations.Add(publishedInnovation);
+
+        context.SaveChanges();
+    }
+
+    private async Task<string> GetAccessToken(string email, string actorType, string password = "Test123!@#")
+    {
+        var loginRequest = new
+        {
+            email,
+            actorType,
+            password
+        };
+
+        var response = await _client.PostAsJsonAsync("/auth/login", loginRequest);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            throw new InvalidOperationException($"Login failed with status {response.StatusCode}: {errorContent}");
+        }
+
+        var loginResponse = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return loginResponse.GetProperty("accessToken").GetString()
+            ?? throw new InvalidOperationException("Failed to get access token");
+    }
+
+    /// <summary>
+    /// Test 1: Update draft innovation as owner - returns 200 OK with updated data
+    /// Spec §US2 Acceptance Scenario 2: "When PUT /innovations/{id} with updated title, Then system returns 200 OK with updated innovation"
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_AsOwner_Returns200OK()
+    {
+        // Arrange
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var updateRequest = new
+        {
+            title = "Updated Draft Title",
+            productDescription = "Updated product description with more details",
+            researchBackground = "Updated research background with new findings"
+        };
+
+        // Act
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}",
+            JsonContent.Create(updateRequest),
+            token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var content = await response.Content.ReadAsStringAsync();
+        var jsonDoc = JsonDocument.Parse(content);
+        var root = jsonDoc.RootElement;
+
+        Assert.Equal(_draftInnovationId.ToString(), root.GetProperty("innovationId").GetString());
+        Assert.Equal("Updated Draft Title", root.GetProperty("ideaSummary").GetProperty("title").GetString());
+        Assert.Equal("Draft", root.GetProperty("status").GetString());
+        Assert.True(root.TryGetProperty("modifiedAt", out _), "Response should include modifiedAt timestamp");
+
+        // Verify database was updated
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var updatedInnovation = await context.Innovations.FindAsync(_draftInnovationId);
+        Assert.NotNull(updatedInnovation);
+        Assert.Equal("Updated Draft Title", updatedInnovation.IdeaSummary.Title);
+        Assert.Equal("Updated product description with more details", updatedInnovation.Product.ProductDescription);
+    }
+
+    /// <summary>
+    /// Test 2: Update innovation as non-owner - returns 403 Forbidden
+    /// Spec §US2 Acceptance Scenario 3: "Given innovation draft owned by different actor, When PUT /innovations/{id} attempted, Then system returns 403 Forbidden"
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_AsNonOwner_Returns403Forbidden()
+    {
+        // Arrange - use different actor (not owner)
+        var token = await GetAccessToken("other-generator@innoventity.dev", "IdeaGenerator");
+        var updateRequest = new
+        {
+            title = "Attempted unauthorized update"
+        };
+
+        // Act
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}",
+            JsonContent.Create(updateRequest),
+            token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal("Only the innovation owner can update this innovation.", problem.GetProperty("detail").GetString());
+    }
+
+    /// <summary>
+    /// Test 3: Update published innovation - returns 409 Conflict
+    /// T006 Requirement: "Published innovation cannot be edited (409 Conflict)"
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_PublishedInnovation_Returns409Conflict()
+    {
+        // Arrange - use published innovation
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var updateRequest = new
+        {
+            title = "Attempted update on published innovation"
+        };
+
+        // Act
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_publishedInnovationId}",
+            JsonContent.Create(updateRequest),
+            token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Conflict", problem.GetProperty("title").GetString());
+        Assert.Equal("Only draft innovations can be edited. Published innovations cannot be modified.", problem.GetProperty("detail").GetString());
+    }
+
+    /// <summary>
+    /// Test 4: Update non-existent innovation - returns 404 Not Found
+    /// T006 Requirement: "Non-existent innovation returns 404 Not Found"
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_NotFound_Returns404()
+    {
+        // Arrange - use non-existent innovation ID
+        var nonExistentId = Guid.NewGuid();
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var updateRequest = new
+        {
+            title = "Update for non-existent innovation"
+        };
+
+        // Act
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{nonExistentId}",
+            JsonContent.Create(updateRequest),
+            token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Equal($"Innovation with ID {nonExistentId} not found.", problem.GetProperty("detail").GetString());
+    }
+
+    private void SeedTaxonomy()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.AddRange(
+            new Industry("TEST-UPD-IND") { Name = "Test Industry" },
+            new IndustrySuperSector("TEST-UPD-SS") { Name = "Test SuperSector", IndustryId = "TEST-UPD-IND" },
+            new IndustrySector("TEST-UPD-SC") { Name = "Test Sector", SuperSectorId = "TEST-UPD-SS" },
+            new IndustrySubsector("TEST-UPD-A") { Name = "Leaf A", SectorId = "TEST-UPD-SC" },
+            new IndustrySubsector("TEST-UPD-B") { Name = "Leaf B", SectorId = "TEST-UPD-SC" },
+            new IndustrySubsector("TEST-UPD-DISABLED") { Name = "Disabled Leaf", SectorId = "TEST-UPD-SC", IsEnabled = false });
+        context.SaveChanges();
+    }
+
+    /// <summary>FR-002: a supplied list replaces the targets; omitting it leaves them alone; an empty list clears them.</summary>
+    [Fact]
+    public async Task UpdateInnovation_TargetSubsectorIds_ReplaceKeepAndClear()
+    {
+        SeedTaxonomy();
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        async Task<string[]> PutAndReadTargets(object body)
+        {
+            var response = await _client.PutWithAuthAsync(
+                $"/innovations/{_draftInnovationId}", JsonContent.Create(body), token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await context.Innovations.Where(i => i.Id == _draftInnovationId)
+                .SelectMany(i => i.TargetSubsectors).Select(s => s.Id).OrderBy(id => id).ToArrayAsync();
+        }
+
+        Assert.Equal(["TEST-UPD-A"], await PutAndReadTargets(new { targetSubsectorIds = new[] { "TEST-UPD-A" } }));
+        Assert.Equal(["TEST-UPD-A", "TEST-UPD-B"],
+            await PutAndReadTargets(new { targetSubsectorIds = new[] { "TEST-UPD-A", "TEST-UPD-B" } }));
+        Assert.Equal(["TEST-UPD-A", "TEST-UPD-B"], await PutAndReadTargets(new { title = "Renamed only" }));
+        Assert.Empty(await PutAndReadTargets(new { targetSubsectorIds = Array.Empty<string>() }));
+    }
+
+    /// <summary>Ownership is checked before Subsector validity, so a non-owner learns nothing but 403.</summary>
+    [Fact]
+    public async Task UpdateInnovation_AsNonOwner_WithInvalidSubsectorId_Returns403()
+    {
+        var token = await GetAccessToken("other-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { targetSubsectorIds = new[] { "NO-SUCH-SUBSECTOR" } }),
+            token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case (reversed clarification): updating a draft with a disabled
+    /// Subsector ID is rejected with 400, regardless of the picker UI's filtering.
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_WithDisabledSubsectorId_Returns400()
+    {
+        SeedTaxonomy();
+
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var updateRequest = new
+        {
+            targetSubsectorIds = new[] { "TEST-UPD-DISABLED" }
+        };
+
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}",
+            JsonContent.Create(updateRequest),
+            token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task UpdateInnovation_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { targetSubsectorIds = new[] { leafId } }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("targetSubsectorIds")[0].GetString());
+    }
+
+    private async Task<Innovation> PutAndReload(object body)
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}", JsonContent.Create(body), token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Innovations.AsNoTracking().SingleAsync(i => i.Id == _draftInnovationId);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_StoresEveryField()
+    {
+        var saved = await PutAndReload(new
+        {
+            title = "T", productType = "PT", researchCategory = "management", researchBackground = "RB",
+            hasIPR = false,
+            productDescription = "PD", technologyDescription = "TD", productAdvantages = "PA",
+            developmentPhase = "DPh", developmentProcess = "DPr", targetBeneficiaries = "TB",
+            productKeywords = "PK", advantageKeywords = "AK",
+            targetMarket = "TM", targetCustomerBase = "TCB", targetCustomerType = "B2G",
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m,
+            partnersNeeded = new[] { "RD", "Investor" }
+        });
+
+        Assert.Equal(("T", "PT", ResearchCategory.Management, "RB", "None"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("PD", "TD", "PA", "DPh", "DPr", "TB", "PK", "AK"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("TM", "TCB", "B2G", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD,Investor", saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    /// <summary>Partial update: an omitted field means "no change", for every field.</summary>
+    [Fact]
+    public async Task UpdateInnovation_OmittedFields_KeepTheirValues()
+    {
+        await PutAndReload(new
+        {
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m, partnersNeeded = new[] { "RD" }
+        });
+
+        var saved = await PutAndReload(new { });
+
+        Assert.Equal(("Original Draft Title", "Energy Storage Device", ResearchCategory.Engineering,
+                "Original research background", "Patent Pending"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("Original product description",
+                "Advanced battery technology with enhanced energy storage capabilities",
+                "Energy efficient", "Prototype", "In-house R&D",
+                "Electric vehicle manufacturers and energy storage providers",
+                "battery, energy", "efficient, sustainable"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("EV manufacturers", "Corporate", "B2B", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD", saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_IprAndPartners_CanBeSetAndCleared()
+    {
+        await PutAndReload(new { hasIPR = false, partnersNeeded = new[] { "RD" } });
+
+        var saved = await PutAndReload(new { hasIPR = true, partnersNeeded = Array.Empty<string>() });
+
+        Assert.Equal("Patent Pending", saved.IdeaSummary.IprStatus);
+        Assert.Null(saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_UnknownResearchCategory_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { researchCategory = "Astrology" }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Must be one of: Management, Engineering, NaturalScience",
+            problem.GetProperty("errors").GetProperty("researchCategory")[0].GetString());
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+    /// deserializing fails if the endpoint and its published contract drift apart.
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_Body_MatchesTheDeclaredResponseType()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { title = "Renamed" }), token);
+        var body = await response.Content.ReadFromJsonAsync<UpdateInnovationResponse>();
+
+        Assert.Equal(_draftInnovationId, body!.InnovationId);
+        Assert.Equal(new IdeaSummaryResponse("Renamed", "Energy Storage Device", "Engineering"), body.IdeaSummary);
+        Assert.Equal("Draft", body.Status);
+        Assert.Equal(_ideaGeneratorId, body.OwnerId);
+        Assert.NotEqual(default, body.ModifiedAt);
+    }
+
+    public void Dispose()
+    {
+        _client?.Dispose();
+        _factory?.Dispose();
+    }
+}
+```
+
+**`tests/Innoventity.API.Tests/Unit/Domain/Entities/IndustryTests.cs`** (T005, T054, T055)
+
+```csharp
+using Innoventity.API.Domain.Entities;
+
+namespace Innoventity.API.Tests.Unit.Domain.Entities;
+
+/// <summary>
+/// Unit tests for the 4-level taxonomy hierarchy's required parent relationships (FR-001).
+/// </summary>
+public class IndustryTests
+{
+    [Fact]
+    public void Industry_Should_Have_Required_Name_And_DefaultEnabled()
+    {
+        var industry = new Industry("IND01") { Name = "Oil & Gas" };
+
+        Assert.Equal("IND01", industry.Id);
+        Assert.Equal("Oil & Gas", industry.Name);
+        Assert.True(industry.IsEnabled);
+        Assert.NotNull(industry.SuperSectors);
+        Assert.Empty(industry.SuperSectors);
+    }
+
+    [Fact]
+    public void IndustrySuperSector_Should_RequireParentIndustryId()
+    {
+        var superSector = new IndustrySuperSector("IND01-SS01")
+        {
+            Name = "Oil & Gas",
+            IndustryId = "IND01"
+        };
+
+        Assert.Equal("IND01", superSector.IndustryId);
+        Assert.True(superSector.IsEnabled);
+        Assert.Empty(superSector.Sectors);
+    }
+
+    [Fact]
+    public void IndustrySector_Should_RequireParentSuperSectorId()
+    {
+        var sector = new IndustrySector("IND01-SS01-SC01")
+        {
+            Name = "Oil & Gas Producers",
+            SuperSectorId = "IND01-SS01"
+        };
+
+        Assert.Equal("IND01-SS01", sector.SuperSectorId);
+        Assert.True(sector.IsEnabled);
+        Assert.Empty(sector.Subsectors);
+    }
+
+    [Fact]
+    public void IndustrySubsector_Should_RequireParentSectorId_And_Have_No_Children()
+    {
+        var subsector = new IndustrySubsector("IND01-SS01-SC01-SB01")
+        {
+            Name = "Exploration & Production",
+            SectorId = "IND01-SS01-SC01"
+        };
+
+        Assert.Equal("IND01-SS01-SC01", subsector.SectorId);
+        Assert.True(subsector.IsEnabled);
+        Assert.NotNull(subsector.TargetingInnovations);
+        Assert.NotNull(subsector.AffiliatedActors);
+    }
+
+    [Fact]
+    public void Disable_And_EnsureDeletable_Should_Refuse_A_Referenced_Node()
+    {
+        var industry = new Industry("IND01") { Name = "Oil & Gas" };
+        var inUse = new TaxonomyNodeUsage("IND01", IsReferenced: true);
+
+        Assert.Throws<InvalidOperationException>(() => industry.Disable(inUse));
+        Assert.Throws<InvalidOperationException>(() => industry.EnsureDeletable(inUse));
+        Assert.True(industry.IsEnabled);
+    }
+
+    [Fact]
+    public void Disable_Should_Refuse_Usage_Read_For_A_Different_Node()
+    {
+        var industry = new Industry("IND01") { Name = "Oil & Gas" };
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => industry.Disable(new TaxonomyNodeUsage("IND02", IsReferenced: false)));
+
+        Assert.Contains("Usage of 'IND02' was supplied for node 'IND01'.", exception.Message);
+        Assert.True(industry.IsEnabled);
+    }
+
+    [Fact]
+    public void FourLevelChain_Should_LinkViaExplicitForeignKeys()
+    {
+        var industry = new Industry("IND01") { Name = "Oil & Gas" };
+        var superSector = new IndustrySuperSector("IND01-SS01") { Name = "Oil & Gas", IndustryId = industry.Id };
+        var sector = new IndustrySector("IND01-SS01-SC01") { Name = "Oil & Gas Producers", SuperSectorId = superSector.Id };
+        var subsector = new IndustrySubsector("IND01-SS01-SC01-SB01") { Name = "Exploration & Production", SectorId = sector.Id };
+
+        industry.SuperSectors.Add(superSector);
+        superSector.Sectors.Add(sector);
+        sector.Subsectors.Add(subsector);
+
+        Assert.Equal(industry.Id, superSector.IndustryId);
+        Assert.Equal(superSector.Id, sector.SuperSectorId);
+        Assert.Equal(sector.Id, subsector.SectorId);
+        Assert.Single(industry.SuperSectors);
+        Assert.Single(superSector.Sectors);
+        Assert.Single(sector.Subsectors);
+    }
+}
+```
+
+---
+
 ## Checklist
 
 - [x] T001: Verify active feature directory/branch — already complete
@@ -5873,4 +13937,13 @@ Before merging, a human reviewer confirms: the `Innovation.TargetIndustries` →
 - [ ] T047: Backend test suite and release build
 - [ ] T048: Frontend test suite and E2E run
 - [ ] T049: Review the migration and public DTO changes for the breaking flat-Industry replacement
-
+- [ ] T050: Let R&D actors sign in from the client
+- [ ] T051: Make a draft publishable from the client
+- [ ] T052: Add in-app navigation to the new pages
+- [ ] T053: Make every filtered match reachable
+- [ ] T054: Stop `Disable()` succeeding when references were not loaded
+- [ ] T055: Guard deletion of a referenced taxonomy node in the domain model
+- [ ] T056: Bring the 007 handlers and entities into mutation testing at 80% or more
+- [ ] T057: Reject a Subsector whose branch is disabled
+- [ ] T058: Add Playwright tests for the taxonomy journeys
+- [ ] T059: Align the declared response types and the README with the API

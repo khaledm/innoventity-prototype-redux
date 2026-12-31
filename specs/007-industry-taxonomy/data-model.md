@@ -46,7 +46,7 @@ Replace `Innovation.TargetIndustries`.
 
 | Field | Type | Required | Constraints |
 |---|---|---|---|
-| `Innovation.TargetSubsectors` | collection | Draft: optional; submission: at least one | Each item references `IndustrySubsector.Id`; writes MUST reject a disabled (`IsEnabled = false`) Subsector ID with a 400 |
+| `Innovation.TargetSubsectors` | collection | Draft: optional; submission: at least one | Each item references `IndustrySubsector.Id`; writes MUST reject a Subsector ID with a 400 if the Subsector or any node above it is disabled (`IsEnabled = false`) |
 
 Submission validation must read the association count, not parent nodes or display names.
 
@@ -54,7 +54,7 @@ Submission validation must read the association count, not parent nodes or displ
 
 | Field | Type | Required | Constraints |
 |---|---|---|---|
-| `Actor.AffiliatedSubsectors` | collection | No | Allowed only for `Manufacturing`, `SalesMarketing`, and `RD` actor types; writes MUST reject a disabled (`IsEnabled = false`) Subsector ID with a 400 |
+| `Actor.AffiliatedSubsectors` | collection | No | Allowed only for `Manufacturing`, `SalesMarketing`, and `RD` actor types; writes MUST reject a Subsector ID with a 400 if the Subsector or any node above it is disabled (`IsEnabled = false`) |
 
 ## Relationships
 
@@ -64,7 +64,12 @@ Innovation * --* IndustrySubsector
 Actor * --* IndustrySubsector
 ```
 
-All child foreign keys use `DeleteBehavior.Restrict`, which blocks actual row deletion while a node is referenced. This does not cover disablement: each taxonomy entity additionally exposes a `Disable()` guard that checks for active `Innovation.TargetSubsectors`/`Actor.AffiliatedSubsectors` references (directly for `IndustrySubsector`, or transitively through descendant Subsectors for `Industry`/`IndustrySuperSector`/`IndustrySector`) and blocks the disablement for any caller, not only through `DeleteBehavior.Restrict`. This guard is the primary FR-009 enforcement mechanism; the FK restrict behavior is a deletion-only backstop.
+The domain model guards both deletion and disablement of a taxonomy node, for any caller (FR-009). A node is in use when an `Innovation.TargetSubsectors` or `Actor.AffiliatedSubsectors` entry references it, directly for `IndustrySubsector` or through a descendant Subsector for `Industry`/`IndustrySuperSector`/`IndustrySector`. All four levels inherit two guards from `TaxonomyNode`, and each throws while the node is in use:
+
+- `Disable(TaxonomyNodeUsage)` is the only way to turn a node off after it is constructed.
+- `EnsureDeletable(TaxonomyNodeUsage)` is called by `AppDbContext` on every save, for each taxonomy node about to be deleted.
+
+Both take a `TaxonomyNodeUsage` read from the database with `AppDbContext.GetTaxonomyNodeUsageAsync`, not from loaded navigations, so references that were never loaded cannot be mistaken for "not in use". These guards are the primary FR-009 enforcement. All child foreign keys also use `DeleteBehavior.Restrict`, which is only a backstop: it blocks row deletion that bypasses the domain model and does not cover disablement.
 
 ## Seed Constraints
 
