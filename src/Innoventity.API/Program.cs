@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using Innoventity.API.Features.Actors;
 using Innoventity.API.Features.Authentication;
 using Innoventity.API.Features.Bids;
 using Innoventity.API.Features.Health;
@@ -175,13 +176,15 @@ app.MapCreateInnovation(); // T005: POST /innovations - Create draft innovation
 app.MapUpdateInnovation(); // T006: PUT /innovations/{id} - Update draft innovation
 app.MapSubmitInnovation(); // T007: PATCH /innovations/{id}/submit - Publish innovation
 app.MapListInnovations(); // T008: GET /innovations - List published innovations
-app.MapGetIndustries(); // T009: GET /industries - Industry master list (public, no auth)
+app.MapGetIndustries(); // T009: GET /industries - nested industry taxonomy (public, no auth)
+app.MapIndustryAffiliations(); // 007: GET/PUT /actors/me/industry-affiliations - partner affiliations
 app.MapGetBids(); // GET /innovations/{innovationId}/bids - List formal responses for innovation (3-tier visibility)
 app.MapSubmitManufacturingResponse(); // POST /innovations/{innovationId}/bids/manufacturing
 app.MapSubmitSalesMarketingResponse(); // POST /innovations/{innovationId}/bids/sales
 app.MapSubmitResearchDevelopmentResponse(); // POST /innovations/{innovationId}/bids/rd
 app.MapSubmitInvestorResponse(); // POST /innovations/{innovationId}/bids/investor
 app.MapSelectPartners(); // T094: POST /innovations/{innovationId}/select-partners - Complete partner selection
+app.MapListMatchingInnovations(); // 007-industry-taxonomy FR-008: GET /innovations/matching
 app.MapGet("/", () => "Hello World!");
 
 app.Run();

@@ -57,9 +57,10 @@ public class Innovation : EntityOfGuid
     public Actor? Owner { get; set; }
 
     /// <summary>
-    /// Target industries for this innovation (many-to-many relationship)
+    /// Target leaf Subsectors for this innovation (many-to-many relationship).
+    /// Replaces the flat TargetIndustries association (007-industry-taxonomy FR-002).
     /// </summary>
-    public ICollection<Industry> TargetIndustries { get; set; } = new List<Industry>();
+    public ICollection<IndustrySubsector> TargetSubsectors { get; set; } = new List<IndustrySubsector>();
 
     /// <summary>
     /// Formal responses submitted for this innovation (one-to-many inverse navigation).
@@ -89,7 +90,7 @@ public class Innovation : EntityOfGuid
     public bool IsProductDetailsComplete() => Product.IsComplete();
 
     public bool IsMarketDetailsSectionComplete() =>
-        Market.IsComplete() && TargetIndustries.Count > 0;
+        Market.IsComplete() && TargetSubsectors.Count > 0;
 
     public bool IsReadyForSubmission() =>
         IsIdeaSummaryComplete() &&

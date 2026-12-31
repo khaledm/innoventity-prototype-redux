@@ -17,7 +17,22 @@
       "Domain/Entities/IdeaSummary.cs",
       "Domain/Entities/Product.cs",
       "Domain/Entities/Market.cs",
-      "Domain/Entities/CollaborationRequirement.cs"
+      "Domain/Entities/CollaborationRequirement.cs",
+      "Domain/Entities/TaxonomyNode.cs",
+      "Domain/Entities/Industry.cs",
+      "Domain/Entities/IndustrySuperSector.cs",
+      "Domain/Entities/IndustrySector.cs",
+      "Domain/Entities/IndustrySubsector.cs",
+      "Features/Actors/IndustryAffiliations.cs",
+      "Features/Industries/GetIndustries.cs",
+      "Features/Industries/SubsectorLookup.cs",
+      "Features/Innovations/CreateInnovation.cs",
+      "Features/Innovations/UpdateInnovation.cs",
+      "Features/Innovations/SubmitInnovation.cs",
+      "Features/Innovations/GetInnovation.cs",
+      "Features/Innovations/ListInnovations.cs",
+      "Features/Innovations/ListMatchingInnovations.cs",
+      "Features/Innovations/IdeaSummaryResponse.cs"
     ],
     "reporters": [ "html", "json", "progress" ],
     "thresholds": {

@@ -61,23 +61,8 @@ public class Journey2_BiddingTests : IDisposable
 
     private void SeedReferenceData(AppDbContext db)
     {
-        // Seed 10 ICB industries (matches production data)
-        var industries = new[]
-        {
-            new Industry("HLTH-001") { Name = "Healthcare Equipment & Services" },
-            new Industry("TECH-001") { Name = "Technology Hardware & Equipment" },
-            new Industry("BANK-001") { Name = "Banks" },
-            new Industry("AUTO-001") { Name = "Automobiles & Parts" },
-            new Industry("FOOD-001") { Name = "Food Producers" },
-            new Industry("CHEM-001") { Name = "Chemicals" },
-            new Industry("TELE-001") { Name = "Telecommunications" },
-            new Industry("UTIL-001") { Name = "Utilities" },
-            new Industry("CONS-001") { Name = "Construction & Materials" },
-            new Industry("MINE-001") { Name = "Mining" }
-        };
-
-        db.Industries.AddRange(industries);
-        db.SaveChanges();
+        // Creates the real 10/20/41/114 taxonomy seed (HasData), matching production data
+        db.Database.EnsureCreated();
     }
 
     public void Dispose()
@@ -341,7 +326,7 @@ public class Journey2_BiddingTests : IDisposable
             advantageKeywords = "efficiency, sustainable",
             relevantMarketSize = 2000000,
             potentialMarketSize = 10000000,
-            targetIndustryIds = new[] { "UTIL-001" },
+            targetSubsectorIds = new[] { "IND08-SS01-SC01-SB02" } /* Alternative Electricity */,
             partnersNeeded = new[] { "Manufacturing" }
         };
 
@@ -362,7 +347,7 @@ public class Journey2_BiddingTests : IDisposable
         var manufacturingToken = manufacturingLogin.AccessToken;
 
         // Step 4: Discover innovations (with industry filter)
-        var discoverResponse = await ListInnovations(manufacturingToken, "targetIndustryIds=UTIL-001");
+        var discoverResponse = await ListInnovations(manufacturingToken, "taxonomyNodeId=IND08" /* Utilities */);
         Assert.Equal(HttpStatusCode.OK, discoverResponse.StatusCode);
         var innovations = await discoverResponse.Content.ReadFromJsonAsync<InnovationListResponse>();
         Assert.NotNull(innovations);
@@ -431,7 +416,7 @@ public class Journey2_BiddingTests : IDisposable
             advantageKeywords = "advantages",
             relevantMarketSize = 1000000,
             potentialMarketSize = 5000000,
-            targetIndustryIds = new[] { "TECH-001" },
+            targetSubsectorIds = new[] { "IND04-SS01-SC01-SB03" } /* Software */,
             partnersNeeded = new[] { "Manufacturing" }
         };
 
@@ -484,7 +469,7 @@ public class Journey2_BiddingTests : IDisposable
             advantageKeywords = "advantages",
             relevantMarketSize = 1000000,
             potentialMarketSize = 5000000,
-            targetIndustryIds = new[] { "TECH-001" },
+            targetSubsectorIds = new[] { "IND04-SS01-SC01-SB03" } /* Software */,
             partnersNeeded = new[] { "RD" }
         };
 

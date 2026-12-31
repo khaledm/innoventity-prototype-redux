@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Innoventity.API.Domain.Entities;
+using Innoventity.API.Features.Innovations;
 using Innoventity.API.Infrastructure.Persistence;
 using Innoventity.API.Tests.TestFixtures;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -292,8 +293,9 @@ public class UpdateInnovationTests : IDisposable
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
 
-        var content = await response.Content.ReadAsStringAsync();
-        Assert.Contains("Only the innovation owner can update this innovation", content, StringComparison.OrdinalIgnoreCase);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal("Only the innovation owner can update this innovation.", problem.GetProperty("detail").GetString());
     }
 
     /// <summary>
@@ -319,8 +321,9 @@ public class UpdateInnovationTests : IDisposable
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
-        var content = await response.Content.ReadAsStringAsync();
-        Assert.Contains("published", content, StringComparison.OrdinalIgnoreCase);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Conflict", problem.GetProperty("title").GetString());
+        Assert.Equal("Only draft innovations can be edited. Published innovations cannot be modified.", problem.GetProperty("detail").GetString());
     }
 
     /// <summary>
@@ -346,6 +349,259 @@ public class UpdateInnovationTests : IDisposable
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Equal($"Innovation with ID {nonExistentId} not found.", problem.GetProperty("detail").GetString());
+    }
+
+    private void SeedTaxonomy()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.AddRange(
+            new Industry("TEST-UPD-IND") { Name = "Test Industry" },
+            new IndustrySuperSector("TEST-UPD-SS") { Name = "Test SuperSector", IndustryId = "TEST-UPD-IND" },
+            new IndustrySector("TEST-UPD-SC") { Name = "Test Sector", SuperSectorId = "TEST-UPD-SS" },
+            new IndustrySubsector("TEST-UPD-A") { Name = "Leaf A", SectorId = "TEST-UPD-SC" },
+            new IndustrySubsector("TEST-UPD-B") { Name = "Leaf B", SectorId = "TEST-UPD-SC" },
+            new IndustrySubsector("TEST-UPD-DISABLED") { Name = "Disabled Leaf", SectorId = "TEST-UPD-SC", IsEnabled = false });
+        context.SaveChanges();
+    }
+
+    /// <summary>FR-002: a supplied list replaces the targets; omitting it leaves them alone; an empty list clears them.</summary>
+    [Fact]
+    public async Task UpdateInnovation_TargetSubsectorIds_ReplaceKeepAndClear()
+    {
+        SeedTaxonomy();
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        async Task<string[]> PutAndReadTargets(object body)
+        {
+            var response = await _client.PutWithAuthAsync(
+                $"/innovations/{_draftInnovationId}", JsonContent.Create(body), token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await context.Innovations.Where(i => i.Id == _draftInnovationId)
+                .SelectMany(i => i.TargetSubsectors).Select(s => s.Id).OrderBy(id => id).ToArrayAsync();
+        }
+
+        Assert.Equal(["TEST-UPD-A"], await PutAndReadTargets(new { targetSubsectorIds = new[] { "TEST-UPD-A" } }));
+        Assert.Equal(["TEST-UPD-A", "TEST-UPD-B"],
+            await PutAndReadTargets(new { targetSubsectorIds = new[] { "TEST-UPD-A", "TEST-UPD-B" } }));
+        Assert.Equal(["TEST-UPD-A", "TEST-UPD-B"], await PutAndReadTargets(new { title = "Renamed only" }));
+        Assert.Empty(await PutAndReadTargets(new { targetSubsectorIds = Array.Empty<string>() }));
+    }
+
+    /// <summary>Ownership is checked before Subsector validity, so a non-owner learns nothing but 403.</summary>
+    [Fact]
+    public async Task UpdateInnovation_AsNonOwner_WithInvalidSubsectorId_Returns403()
+    {
+        var token = await GetAccessToken("other-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { targetSubsectorIds = new[] { "NO-SUCH-SUBSECTOR" } }),
+            token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case (reversed clarification): updating a draft with a disabled
+    /// Subsector ID is rejected with 400, regardless of the picker UI's filtering.
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_WithDisabledSubsectorId_Returns400()
+    {
+        SeedTaxonomy();
+
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var updateRequest = new
+        {
+            targetSubsectorIds = new[] { "TEST-UPD-DISABLED" }
+        };
+
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}",
+            JsonContent.Create(updateRequest),
+            token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>
+    /// FR-009 Edge Case: an enabled leaf inside a disabled branch is just as unavailable as a
+    /// disabled leaf, whichever ancestor was disabled. The picker hides it for the same reason.
+    /// </summary>
+    [Theory]
+    [InlineData("Industry")]
+    [InlineData("SuperSector")]
+    [InlineData("Sector")]
+    public async Task UpdateInnovation_WithSubsectorInDisabledBranch_Returns400(string disabledLevel)
+    {
+        const string leafId = "TEST-BRANCH-SUB";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AddRange(
+                new Industry("TEST-BRANCH-IND") { Name = "Branch Industry", IsEnabled = disabledLevel != "Industry" },
+                new IndustrySuperSector("TEST-BRANCH-SS") { Name = "Branch SS", IndustryId = "TEST-BRANCH-IND", IsEnabled = disabledLevel != "SuperSector" },
+                new IndustrySector("TEST-BRANCH-SC") { Name = "Branch Sector", SuperSectorId = "TEST-BRANCH-SS", IsEnabled = disabledLevel != "Sector" },
+                new IndustrySubsector(leafId) { Name = "Enabled Leaf", SectorId = "TEST-BRANCH-SC" });
+            await context.SaveChangesAsync();
+        }
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { targetSubsectorIds = new[] { leafId } }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "One or more Subsector IDs are disabled, or belong to a disabled branch.",
+            problem.GetProperty("errors").GetProperty("targetSubsectorIds")[0].GetString());
+    }
+
+    private async Task<Innovation> PutAndReload(object body)
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var response = await _client.PutWithAuthAsync(
+            $"/innovations/{_draftInnovationId}", JsonContent.Create(body), token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Innovations.AsNoTracking().SingleAsync(i => i.Id == _draftInnovationId);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_StoresEveryField()
+    {
+        var saved = await PutAndReload(new
+        {
+            title = "T", productType = "PT", researchCategory = "management", researchBackground = "RB",
+            hasIPR = false,
+            productDescription = "PD", technologyDescription = "TD", productAdvantages = "PA",
+            developmentPhase = "DPh", developmentProcess = "DPr", targetBeneficiaries = "TB",
+            productKeywords = "PK", advantageKeywords = "AK",
+            targetMarket = "TM", targetCustomerBase = "TCB", targetCustomerType = "B2G",
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m,
+            partnersNeeded = new[] { "RD", "Investor" }
+        });
+
+        Assert.Equal(("T", "PT", ResearchCategory.Management, "RB", "None"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("PD", "TD", "PA", "DPh", "DPr", "TB", "PK", "AK"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("TM", "TCB", "B2G", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD,Investor", saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    /// <summary>Partial update: an omitted field means "no change", for every field.</summary>
+    [Fact]
+    public async Task UpdateInnovation_OmittedFields_KeepTheirValues()
+    {
+        await PutAndReload(new
+        {
+            relevantMarketSize = 10.5m, potentialMarketSize = 20.5m, partnersNeeded = new[] { "RD" }
+        });
+
+        var saved = await PutAndReload(new { });
+
+        Assert.Equal(("Original Draft Title", "Energy Storage Device", ResearchCategory.Engineering,
+                "Original research background", "Patent Pending"),
+            (saved.IdeaSummary.Title, saved.IdeaSummary.ProductType, saved.IdeaSummary.ResearchCategory,
+             saved.IdeaSummary.ResearchBackground, saved.IdeaSummary.IprStatus));
+        Assert.Equal(("Original product description",
+                "Advanced battery technology with enhanced energy storage capabilities",
+                "Energy efficient", "Prototype", "In-house R&D",
+                "Electric vehicle manufacturers and energy storage providers",
+                "battery, energy", "efficient, sustainable"),
+            (saved.Product.ProductDescription, saved.Product.TechnologyDescription, saved.Product.ProductAdvantages,
+             saved.Product.DevelopmentPhase, saved.Product.DevelopmentProcess, saved.Product.TargetBeneficiaries,
+             saved.Product.ProductKeywords, saved.Product.AdvantageKeywords));
+        Assert.Equal(("EV manufacturers", "Corporate", "B2B", 10.5m, 20.5m),
+            (saved.Market.TargetMarket, saved.Market.TargetCustomerBase, saved.Market.TargetCustomerType,
+             saved.Market.RelevantMarketSize, saved.Market.PotentialMarketSize));
+        Assert.Equal("RD", saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    /// <summary>
+    /// An explicit null clears a market size. Leaving the field out keeps it, so clearing one of
+    /// the two sizes does not touch the other.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"relevantMarketSize":null}""", null, 20)]
+    [InlineData("""{"potentialMarketSize":null}""", 10, null)]
+    [InlineData("""{"relevantMarketSize":null,"potentialMarketSize":null}""", null, null)]
+    [InlineData("""{"title":"Only the title"}""", 10, 20)]
+    public async Task UpdateInnovation_MarketSizes_NullClearsAndOmittedKeeps(string body, int? relevant, int? potential)
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { relevantMarketSize = 10, potentialMarketSize = 20 }), token);
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            new StringContent(body, System.Text.Encoding.UTF8, "application/json"), token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+            .Innovations.AsNoTracking().SingleAsync(i => i.Id == _draftInnovationId);
+        Assert.Equal((decimal?)relevant, saved.Market.RelevantMarketSize);
+        Assert.Equal((decimal?)potential, saved.Market.PotentialMarketSize);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_IprAndPartners_CanBeSetAndCleared()
+    {
+        await PutAndReload(new { hasIPR = false, partnersNeeded = new[] { "RD" } });
+
+        var saved = await PutAndReload(new { hasIPR = true, partnersNeeded = Array.Empty<string>() });
+
+        Assert.Equal("Patent Pending", saved.IdeaSummary.IprStatus);
+        Assert.Null(saved.CollaborationRequirement.PartnersNeeded);
+    }
+
+    [Fact]
+    public async Task UpdateInnovation_UnknownResearchCategory_Returns400()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { researchCategory = "Astrology" }), token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Must be one of: Management, Engineering, NaturalScience",
+            problem.GetProperty("errors").GetProperty("researchCategory")[0].GetString());
+    }
+
+    /// <summary>
+    /// The body has exactly the declared shape. The declared properties are all required, so
+    /// deserializing fails if the endpoint and its published contract drift apart.
+    /// </summary>
+    [Fact]
+    public async Task UpdateInnovation_Body_MatchesTheDeclaredResponseType()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+
+        var response = await _client.PutWithAuthAsync($"/innovations/{_draftInnovationId}",
+            JsonContent.Create(new { title = "Renamed" }), token);
+        var body = await response.Content.ReadFromJsonAsync<UpdateInnovationResponse>();
+
+        Assert.Equal(_draftInnovationId, body!.InnovationId);
+        Assert.Equal(new IdeaSummaryResponse("Renamed", "Energy Storage Device", "Engineering"), body.IdeaSummary);
+        Assert.Equal("Draft", body.Status);
+        Assert.Equal(_ideaGeneratorId, body.OwnerId);
+        Assert.NotEqual(default, body.ModifiedAt);
     }
 
     public void Dispose()

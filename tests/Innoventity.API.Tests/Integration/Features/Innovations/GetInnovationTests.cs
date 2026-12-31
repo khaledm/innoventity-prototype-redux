@@ -97,10 +97,12 @@ public class GetInnovationTests : IDisposable
         };
         context.Actors.Add(testActor);
 
-        // Seed industries (Spec §6)
-        var electronicsIndustry = new Industry("ELEC-001") { Name = "Electronics" };
-        var energyIndustry = new Industry("ENRG-001") { Name = "Renewable Energy" };
-        context.Set<Industry>().AddRange(electronicsIndustry, energyIndustry);
+        // Isolated 4-level taxonomy fixture (Spec §6, extended for 007-industry-taxonomy)
+        var testIndustry = new Industry("TEST-GET-IND") { Name = "Test Industry" };
+        var testSuperSector = new IndustrySuperSector("TEST-GET-SS") { Name = "Test SuperSector", IndustryId = testIndustry.Id };
+        var testSector = new IndustrySector("TEST-GET-SC") { Name = "Test Sector", SuperSectorId = testSuperSector.Id };
+        var testSubsector = new IndustrySubsector("TEST-GET-SUB") { Name = "Test Subsector", SectorId = testSector.Id };
+        context.AddRange(testIndustry, testSuperSector, testSector, testSubsector);
 
         // Seed innovation (Spec §6 Test Data Requirements)
         var testInnovation = new Innovation(_testInnovationId)
@@ -139,7 +141,7 @@ public class GetInnovationTests : IDisposable
             Status = InnovationStatus.Published,
             CreatedAt = new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc),
             SubmittedAt = new DateTime(2026, 1, 15, 14, 30, 0, DateTimeKind.Utc),
-            TargetIndustries = new List<Industry> { electronicsIndustry, energyIndustry }
+            TargetSubsectors = new List<IndustrySubsector> { testSubsector }
         };
         context.Set<Innovation>().Add(testInnovation);
 
@@ -198,6 +200,21 @@ public class GetInnovationTests : IDisposable
         Assert.Equal("Quantum Battery Prototype", ideaSummary.GetProperty("title").GetString());
         Assert.Equal("Engineering", ideaSummary.GetProperty("researchCategory").GetString());
         Assert.Equal("Published", innovation.GetProperty("status").GetString());
+
+        // The edit form is prefilled from this body, so a field that goes missing here is lost on the next save.
+        Assert.Equal(_testInnovationId, innovation.GetProperty("id").GetGuid());
+        Assert.Equal(_testActorId, innovation.GetProperty("ownerId").GetGuid());
+        Assert.Equal("Sarah Chen", innovation.GetProperty("owner").GetProperty("displayName").GetString());
+        Assert.Equal("IdeaGenerator", innovation.GetProperty("owner").GetProperty("actorType").GetString());
+        Assert.Equal("RD,Manufacturing",
+            innovation.GetProperty("collaborationRequirement").GetProperty("partnersNeeded").GetString());
+        Assert.Equal("B2B", innovation.GetProperty("market").GetProperty("targetCustomerType").GetString());
+        Assert.StartsWith("Next-generation battery",
+            innovation.GetProperty("product").GetProperty("productDescription").GetString());
+
+        var target = Assert.Single(innovation.GetProperty("targetSubsectors").EnumerateArray());
+        Assert.Equal("TEST-GET-SUB", target.GetProperty("subsectorId").GetString());
+        Assert.Equal("Test Subsector", target.GetProperty("name").GetString());
     }
 
     [Fact]

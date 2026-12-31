@@ -29,18 +29,13 @@ public static class SeedData
             return; // Data already seeded
         }
 
-        // Seed Industries
-        var electronicsIndustry = new Industry("ELEC-001")
-        {
-            Name = "Electronics"
-        };
+        // Reference real taxonomy leaf Subsectors (007-industry-taxonomy) instead of the
+        // legacy flat Electronics/Renewable-Energy Industry rows this demo Innovation used to target.
+        var computerHardwareSubsector = await context.Set<IndustrySubsector>()
+            .FirstAsync(s => s.Id == "IND04-SS01-SC02-SB01"); // Technology > Technology Hardware & Equipment > Computer Hardware
 
-        var energyIndustry = new Industry("ENRG-001")
-        {
-            Name = "Renewable Energy"
-        };
-
-        context.Set<Industry>().AddRange(electronicsIndustry, energyIndustry);
+        var renewableEnergySubsector = await context.Set<IndustrySubsector>()
+            .FirstAsync(s => s.Id == "IND01-SS01-SC03-SB01"); // Oil & Gas > Alternative Energy > Renewable Energy Equipment
 
         // Seed test actor (Dr. Sarah Chen)
         // Generate password salt (R8.5)
@@ -109,7 +104,7 @@ public static class SeedData
             Status = InnovationStatus.Published,
             CreatedAt = new DateTimeOffset(2026, 1, 15, 0, 0, 0, TimeSpan.Zero),
             SubmittedAt = new DateTimeOffset(2026, 1, 20, 0, 0, 0, TimeSpan.Zero),
-            TargetIndustries = new List<Industry> { electronicsIndustry, energyIndustry }
+            TargetSubsectors = new List<IndustrySubsector> { computerHardwareSubsector, renewableEnergySubsector }
         };
 
         context.Set<Innovation>().Add(quantumBattery);

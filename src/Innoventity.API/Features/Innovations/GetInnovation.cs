@@ -23,7 +23,7 @@ public static class GetInnovation
             // T056: Validation for non-existent innovation ID
             var innovation = await context.Innovations
                 .Include(i => i.Owner)
-                .Include(i => i.TargetIndustries)
+                .Include(i => i.TargetSubsectors)
                 .FirstOrDefaultAsync(i => i.Id == id);
 
             if (innovation == null)
@@ -80,10 +80,10 @@ public static class GetInnovation
                 status = innovation.Status.ToString(),
                 createdAt = innovation.CreatedAt,
                 submittedAt = innovation.SubmittedAt,
-                targetIndustries = innovation.TargetIndustries.Select(i => new
+                targetSubsectors = innovation.TargetSubsectors.Select(s => new
                 {
-                    industryId = i.Id,  // Renamed from IndustryId (R9.1)
-                    name = i.Name
+                    subsectorId = s.Id,
+                    name = s.Name
                 }).ToList()
             });
         })

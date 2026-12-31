@@ -34,7 +34,7 @@ public static class SubmitInnovation
 
             // Query innovation from database
             var innovation = await context.Innovations
-                .Include(i => i.TargetIndustries)
+                .Include(i => i.TargetSubsectors)
                 .FirstOrDefaultAsync(i => i.Id == id);
 
             // Return 404 if innovation doesn't exist
@@ -139,10 +139,10 @@ public static class SubmitInnovation
                     new List<string> { "Potential market size must be greater than zero" });
             }
 
-            // Rule 12: TargetIndustries count ≥ 1 (root-level association; logically Market, per FR-010/data-model.md)
-            if (innovation.TargetIndustries == null || !innovation.TargetIndustries.Any())
+            // Rule 12: TargetSubsectors count ≥ 1 (root-level association; logically Market, per FR-004/data-model.md)
+            if (innovation.TargetSubsectors == null || !innovation.TargetSubsectors.Any())
             {
-                validationErrors.Add("market.TargetIndustries",
+                validationErrors.Add("market.TargetSubsectors",
                     new List<string> { "At least one target industry is required" });
             }
 

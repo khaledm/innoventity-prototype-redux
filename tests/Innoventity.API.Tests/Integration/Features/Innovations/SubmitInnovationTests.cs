@@ -125,10 +125,14 @@ public class SubmitInnovationTests : IDisposable
         };
         context.Actors.Add(otherActor);
 
-        // Seed industries
-        var electronicsIndustry = new Industry("ELEC-001") { Name = "Electronics" };
-        var energyIndustry = new Industry("ENRG-001") { Name = "Renewable Energy" };
-        context.Industries.AddRange(electronicsIndustry, energyIndustry);
+        // Isolated 4-level taxonomy fixture (007-industry-taxonomy)
+        var electronicsSubsector = new IndustrySubsector("TEST-SUB-ELEC") { Name = "Test Electronics", SectorId = "TEST-SUB-SC" };
+        var energySubsector = new IndustrySubsector("TEST-SUB-ENRG") { Name = "Test Renewable Energy", SectorId = "TEST-SUB-SC" };
+        context.AddRange(
+            new Industry("TEST-SUB-IND") { Name = "Test Industry" },
+            new IndustrySuperSector("TEST-SUB-SS") { Name = "Test SuperSector", IndustryId = "TEST-SUB-IND" },
+            new IndustrySector("TEST-SUB-SC") { Name = "Test Sector", SuperSectorId = "TEST-SUB-SS" },
+            electronicsSubsector, energySubsector);
 
         // Seed complete innovation (meets all 13 validation rules)
         var completeInnovation = new Innovation(_completeInnovationId)
@@ -169,7 +173,7 @@ public class SubmitInnovationTests : IDisposable
             Status = InnovationStatus.Draft,
             CreatedAt = DateTimeOffset.UtcNow,
             SubmittedAt = null,
-            TargetIndustries = new List<Industry> { electronicsIndustry, energyIndustry }
+            TargetSubsectors = new List<IndustrySubsector> { electronicsSubsector, energySubsector }
         };
         context.Innovations.Add(completeInnovation);
 
@@ -212,7 +216,7 @@ public class SubmitInnovationTests : IDisposable
             Status = InnovationStatus.Draft,
             CreatedAt = DateTimeOffset.UtcNow,
             SubmittedAt = null
-            // No target industries - will fail validation
+            // No target Subsectors - will fail validation
         };
         context.Innovations.Add(incompleteInnovation);
 
@@ -255,7 +259,7 @@ public class SubmitInnovationTests : IDisposable
             Status = InnovationStatus.Published, // Already published
             CreatedAt = DateTimeOffset.UtcNow.AddDays(-10),
             SubmittedAt = DateTimeOffset.UtcNow.AddDays(-5),
-            TargetIndustries = new List<Industry> { electronicsIndustry }
+            TargetSubsectors = new List<IndustrySubsector> { electronicsSubsector }
         };
         context.Innovations.Add(publishedInnovation);
 
@@ -334,8 +338,77 @@ public class SubmitInnovationTests : IDisposable
         Assert.Contains("TargetBeneficiaries", content); // Empty
         Assert.Contains("RelevantMarketSize", content); // Null
         Assert.Contains("PotentialMarketSize", content); // Null
-        Assert.Contains("TargetIndustries", content); // Empty collection
+        Assert.Contains("TargetSubsectors", content); // Empty collection
         Assert.Contains("PartnersNeeded", content); // Null
+    }
+
+    private async Task<HttpResponseMessage> EditCompleteDraftThenSubmit(string editJson)
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var edit = await _client.PutWithAuthAsync($"/innovations/{_completeInnovationId}",
+            new StringContent(editJson, System.Text.Encoding.UTF8, "application/json"), token);
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+
+        return await _client.PatchWithAuthAsync(
+            $"/innovations/{_completeInnovationId}/submit", new StringContent(string.Empty), token);
+    }
+
+    /// <summary>Each completeness rule, broken alone, blocks publication and reports only its own message.</summary>
+    [Theory]
+    [InlineData("""{"title":" "}""", "ideaSummary.Title", "Title is required")]
+    [InlineData("""{"title":"An UNTITLED idea"}""", "ideaSummary.Title", "Title must not be a placeholder")]
+    [InlineData("""{"title":"todo: name it"}""", "ideaSummary.Title", "Title must not be a placeholder")]
+    [InlineData("""{"productType":""}""", "ideaSummary.ProductType", "Product type is required")]
+    [InlineData("""{"researchBackground":""}""", "ideaSummary.ResearchBackground", "Research background is required")]
+    [InlineData("""{"researchBackground":"1234567890123456789012345678901234567890123456789"}""", "ideaSummary.ResearchBackground", "Research background must be at least 50 characters")]
+    [InlineData("""{"productDescription":""}""", "product.ProductDescription", "Product description is required")]
+    [InlineData("""{"technologyDescription":""}""", "product.TechnologyDescription", "Technology description is required")]
+    [InlineData("""{"targetBeneficiaries":""}""", "product.TargetBeneficiaries", "Target beneficiaries are required")]
+    [InlineData("""{"relevantMarketSize":0}""", "market.RelevantMarketSize", "Relevant market size must be greater than zero")]
+    [InlineData("""{"potentialMarketSize":0}""", "market.PotentialMarketSize", "Potential market size must be greater than zero")]
+    [InlineData("""{"targetSubsectorIds":[]}""", "market.TargetSubsectors", "At least one target industry is required")]
+    [InlineData("""{"partnersNeeded":[]}""", "collaborationRequirement.PartnersNeeded", "At least one partner type is required (RD, Manufacturing, SalesMarketing, or Investor)")]
+    public async Task SubmitInnovation_OneRuleBroken_Returns400WithOnlyThatMessage(string editJson, string field, string message)
+    {
+        var response = await EditCompleteDraftThenSubmit(editJson);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Validation Failed", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "Innovation is incomplete. Please address all validation errors before submitting.",
+            problem.GetProperty("detail").GetString());
+        var error = Assert.Single(problem.GetProperty("errors").EnumerateObject());
+        Assert.Equal(field, error.Name);
+        Assert.Equal(message, Assert.Single(error.Value.EnumerateArray()).GetString());
+
+        using var scope = _factory.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+            .Innovations.SingleAsync(i => i.Id == _completeInnovationId);
+        Assert.Equal(InnovationStatus.Draft, stored.Status);
+    }
+
+    [Fact]
+    public async Task SubmitInnovation_ResearchBackgroundOfExactly50Characters_IsAccepted()
+    {
+        var response = await EditCompleteDraftThenSubmit(
+            """{"researchBackground":"12345678901234567890123456789012345678901234567890"}""");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitInnovation_UnknownId_Returns404()
+    {
+        var token = await GetAccessToken("test-generator@innoventity.dev", "IdeaGenerator");
+        var id = Guid.NewGuid();
+
+        var response = await _client.PatchWithAuthAsync($"/innovations/{id}/submit", new StringContent(string.Empty), token);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Equal($"Innovation with ID {id} not found.", problem.GetProperty("detail").GetString());
     }
 
     [Fact]
@@ -348,7 +421,7 @@ public class SubmitInnovationTests : IDisposable
         using (var scope = _factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var electronicsIndustry = await context.Industries.FirstAsync(i => i.Id == "ELEC-001");
+            var electronicsSubsector = await context.Set<IndustrySubsector>().FirstAsync(s => s.Id == "TEST-SUB-ELEC");
 
             var innovation = new Innovation(placeholderTitleInnovationId)
             {
@@ -388,7 +461,7 @@ public class SubmitInnovationTests : IDisposable
                 Status = InnovationStatus.Draft,
                 CreatedAt = DateTimeOffset.UtcNow,
                 SubmittedAt = null,
-                TargetIndustries = new List<Industry> { electronicsIndustry }
+                TargetSubsectors = new List<IndustrySubsector> { electronicsSubsector }
             };
             context.Innovations.Add(innovation);
             await context.SaveChangesAsync();
@@ -422,8 +495,9 @@ public class SubmitInnovationTests : IDisposable
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
-        var content = await response.Content.ReadAsStringAsync();
-        Assert.Contains("already published", content, StringComparison.OrdinalIgnoreCase);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Conflict", problem.GetProperty("title").GetString());
+        Assert.Equal("Innovation is already published. Published innovations cannot be submitted again.", problem.GetProperty("detail").GetString());
     }
 
     [Fact]
@@ -440,8 +514,9 @@ public class SubmitInnovationTests : IDisposable
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
 
-        var content = await response.Content.ReadAsStringAsync();
-        Assert.Contains("owner", content, StringComparison.OrdinalIgnoreCase);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Forbidden", problem.GetProperty("title").GetString());
+        Assert.Equal("Only the innovation owner can submit this innovation for publication.", problem.GetProperty("detail").GetString());
     }
 
     public void Dispose()

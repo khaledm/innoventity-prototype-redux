@@ -167,4 +167,18 @@ public class Actor : EntityOfGuid
     /// Not stored in database
     /// </summary>
     public string SortableName => $"{LastName}, {FirstName}";
+
+    /// <summary>
+    /// Industry Subsectors this actor is affiliated with (007-industry-taxonomy FR-006).
+    /// Populated only for Manufacturing, SalesMarketing, and RD actor types
+    /// (enforced at the API layer, see IsEligibleForIndustryAffiliation below) — the
+    /// collection exists on every Actor row but is only ever written for eligible types.
+    /// </summary>
+    public ICollection<IndustrySubsector> AffiliatedSubsectors { get; set; } = new List<IndustrySubsector>();
+
+    /// <summary>
+    /// True for the partner actor types allowed to declare industry affiliations (FR-006, FR-007).
+    /// </summary>
+    public bool IsEligibleForIndustryAffiliation() =>
+        ActorType is ActorType.Manufacturing or ActorType.SalesMarketing or ActorType.RD;
 }

@@ -78,15 +78,11 @@ public class Phase0JourneyTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        // Seed industries
-        var electronicsIndustry = new Industry("ELEC-001") { Name = "Electronics" };
-        var energyIndustry = new Industry("ENRG-001") { Name = "Renewable Energy" };
-        context.Set<Industry>().AddRange(electronicsIndustry, energyIndustry);
+        // Creates the real industry taxonomy seed (HasData)
+        context.Database.EnsureCreated();
 
         // Note: Actor will be created during registration step
         // Innovation will be seeded after actor creation
-
-        context.SaveChanges();
     }
 
     [Fact]
@@ -124,22 +120,8 @@ public class Phase0JourneyTests : IDisposable
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            // Ensure industries exist (they may not have been seeded in this test's database instance)
-            var electronics = await context.Set<Industry>().FindAsync("ELEC-001");
-            if (electronics == null)
-            {
-                electronics = new Industry("ELEC-001") { Name = "Electronics" };
-                context.Set<Industry>().Add(electronics);
-            }
-
-            var energy = await context.Set<Industry>().FindAsync("ENRG-001");
-            if (energy == null)
-            {
-                energy = new Industry("ENRG-001") { Name = "Renewable Energy" };
-                context.Set<Industry>().Add(energy);
-            }
-
-            await context.SaveChangesAsync(); // Save industries first
+            var electronics = await context.Set<IndustrySubsector>().SingleAsync(s => s.Name == "Electronic Equipment");
+            var energy = await context.Set<IndustrySubsector>().SingleAsync(s => s.Name == "Renewable Energy Equipment");
 
             var testInnovation = new Innovation(_testInnovationId)
             {
@@ -177,7 +159,7 @@ public class Phase0JourneyTests : IDisposable
                 Status = InnovationStatus.Published,
                 CreatedAt = DateTime.UtcNow,
                 SubmittedAt = DateTime.UtcNow,
-                TargetIndustries = new List<Industry> { electronics, energy }
+                TargetSubsectors = new List<IndustrySubsector> { electronics, energy }
             };
             context.Set<Innovation>().Add(testInnovation);
             await context.SaveChangesAsync();

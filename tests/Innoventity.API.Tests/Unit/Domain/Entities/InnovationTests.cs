@@ -47,6 +47,9 @@ public class InnovationTests
         };
     }
 
+    private static IndustrySubsector CreateLeafSubsector(string id = "IND01-SS01-SC01-SB01") =>
+        new(id) { Name = "Exploration & Production", SectorId = "IND01-SS01-SC01" };
+
     [Fact]
     public void Innovation_Should_AllowValidConstruction()
     {
@@ -59,12 +62,12 @@ public class InnovationTests
     }
 
     [Fact]
-    public void Innovation_Should_InitializeTargetIndustriesCollection()
+    public void Innovation_Should_InitializeTargetSubsectorsCollection()
     {
         var innovation = CreateValidInnovation();
 
-        Assert.NotNull(innovation.TargetIndustries);
-        Assert.Empty(innovation.TargetIndustries);
+        Assert.NotNull(innovation.TargetSubsectors);
+        Assert.Empty(innovation.TargetSubsectors);
     }
 
     [Fact]
@@ -85,7 +88,7 @@ public class InnovationTests
     public void Innovation_Should_ReportComplete_When_AllOwnedSectionsComplete()
     {
         var innovation = CreateValidInnovation();
-        innovation.TargetIndustries.Add(new Industry("TECH-001") { Name = "Technology" });
+        innovation.TargetSubsectors.Add(CreateLeafSubsector());
 
         Assert.True(innovation.IsIdeaSummaryComplete());
         Assert.True(innovation.IsProductDetailsComplete());
@@ -94,21 +97,37 @@ public class InnovationTests
     }
 
     [Fact]
-    public void Innovation_Should_NotBeReadyForSubmission_When_NoTargetIndustries()
+    public void Innovation_Should_NotBeReadyForSubmission_When_NoTargetSubsectors()
     {
         var innovation = CreateValidInnovation();
 
         Assert.False(innovation.IsReadyForSubmission());
     }
 
+    /// <summary>FR-003: Subsectors from different top-level Industries may both be targeted.</summary>
+    [Fact]
+    public void Innovation_Should_AllowTargetSubsectors_AcrossDifferentIndustries()
+    {
+        var innovation = CreateValidInnovation();
+        var healthSubsector = new IndustrySubsector("IND03-SS01-SC02-SB01")
+        {
+            Name = "Pharmaceuticals",
+            SectorId = "IND03-SS01-SC02"
+        };
+        var energySubsector = CreateLeafSubsector();
+
+        innovation.TargetSubsectors.Add(healthSubsector);
+        innovation.TargetSubsectors.Add(energySubsector);
+
+        Assert.Equal(2, innovation.TargetSubsectors.Count);
+        Assert.True(innovation.IsReadyForSubmission());
+    }
+
     [Fact]
     public void Innovation_Should_NotBeProductDetailsComplete_When_ProductDescriptionMissing()
     {
         var innovation = CreateValidInnovation();
-        innovation.TargetIndustries.Add(new Industry("TECH-001")
-        {
-            Name = "Technology"
-        });
+        innovation.TargetSubsectors.Add(CreateLeafSubsector());
         innovation.Product = new Product
         {
             ProductDescription = "", // broken
@@ -130,7 +149,7 @@ public class InnovationTests
     public void Innovation_Should_NotBeMarketDetailsSectionComplete_When_RelevantMarketSizeIsZero()
     {
         var innovation = CreateValidInnovation();
-        innovation.TargetIndustries.Add(new Industry("TECH-001") { Name = "Technology" });
+        innovation.TargetSubsectors.Add(CreateLeafSubsector());
         innovation.Market = new Market
         {
             TargetMarket = "Electric vehicle manufacturers",
@@ -149,7 +168,7 @@ public class InnovationTests
     public void Innovation_Should_NotBeReadyForSubmission_When_PartnersNeededIsWhitespace()
     {
         var innovation = CreateValidInnovation();
-        innovation.TargetIndustries.Add(new Industry("TECH-001") { Name = "Technology" });
+        innovation.TargetSubsectors.Add(CreateLeafSubsector());
         innovation.CollaborationRequirement = new CollaborationRequirement { PartnersNeeded = "       " };
 
         Assert.False(innovation.IsReadyForSubmission());
