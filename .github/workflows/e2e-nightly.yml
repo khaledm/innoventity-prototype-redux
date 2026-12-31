@@ -24,6 +24,11 @@
 #   2. Activate via POST /auth/activate (use activationToken from response — dev only)
 #   3. Store credentials as GitHub secrets E2E_NIGHTLY_EMAIL / E2E_NIGHTLY_PASSWORD
 #   4. Run workflow_dispatch to verify first successful run
+#
+# After the dev environment is destroyed and re-created:
+#   - Azure assigns the Static Web App a new hostname. Update base_url below and the
+#     fallback in playwright.config.nightly.ts (terraform output static_web_app_hostname).
+#   - The database is empty, so repeat the setup steps above for the test account.
 
 name: E2E Nightly — Production Journey Tests
 
@@ -37,7 +42,7 @@ on:
       base_url:
         description: 'Angular SPA URL to test (default: production)'
         required: false
-        default: 'https://nice-mushroom-09b276a03.7.azurestaticapps.net'
+        default: 'https://polite-ocean-0d8d46a03.5.azurestaticapps.net'
       api_url:
         description: 'Backend API URL to test (default: production)'
         required: false
@@ -51,7 +56,7 @@ permissions:
 
 env:
   WORKING_DIR: src/Innoventity.Client
-  NODE_VERSION: '20.x'
+  NODE_VERSION: '22.x'
 
 jobs:
   e2e-nightly:
@@ -97,20 +102,22 @@ jobs:
       #    E2E_NIGHTLY_EMAIL / PASSWORD — from GitHub Secrets
       # -----------------------------------------------------------------------
       - name: Run nightly E2E tests
+        id: e2e
         run: npm run e2e:nightly
         working-directory: ${{ env.WORKING_DIR }}
         env:
           CI: 'true'
-          BASE_URL: ${{ inputs.base_url || 'https://nice-mushroom-09b276a03.7.azurestaticapps.net' }}
+          BASE_URL: ${{ inputs.base_url || 'https://polite-ocean-0d8d46a03.5.azurestaticapps.net' }}
           E2E_API_URL: ${{ inputs.api_url || 'https://innoventity-dev-api.azurewebsites.net' }}
           E2E_NIGHTLY_EMAIL: ${{ secrets.E2E_NIGHTLY_EMAIL }}
           E2E_NIGHTLY_PASSWORD: ${{ secrets.E2E_NIGHTLY_PASSWORD }}
 
       # -----------------------------------------------------------------------
-      # 6. Upload Playwright HTML report (always — captures failure traces/screenshots)
+      # 6. Upload Playwright HTML report (captures failure traces/screenshots)
+      #    Skipped when the tests never ran, so a setup failure is the only error shown.
       # -----------------------------------------------------------------------
       - name: Upload Playwright report
-        if: always()
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-nightly-report-${{ github.run_number }}
@@ -127,7 +134,7 @@ jobs:
       # -----------------------------------------------------------------------
       - name: Publish test results
         uses: dorny/test-reporter@v3
-        if: always()
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
         with:
           name: Nightly E2E Results
           path: ${{ env.WORKING_DIR }}/test-results/nightly-results.xml
