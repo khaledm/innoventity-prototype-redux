@@ -35,7 +35,7 @@ Replace the flat Industry association with a four-level `Industry -> IndustrySup
 | User experience first | Pass | Optional partner affiliations; guided four-level picker |
 | No speculative v2.0 features | Pass | Plain intersection matching only; no scoring/recommendation engine |
 | No data migration | Pass | No legacy operational records are migrated; existing flat seed rows are replaced |
-| Breaking-change control | Attention required | Innovation target association and taxonomy API contracts change; implementation requires approval before public contract changes. Also now includes building the client's first innovation create/edit form and actor-affiliation UI, since neither existed before this feature. |
+| Breaking-change control | Pass (approved 2026-12-28, see [Breaking Change Review](#breaking-change-review-t049)) | Innovation target association and taxonomy API contracts change; implementation requires approval before public contract changes. Also now includes building the client's first innovation create/edit form and actor-affiliation UI, since neither existed before this feature. |
 | Vertical slices | Pass | Taxonomy reference, actor affiliation, and matching capabilities remain feature slices |
 | Conventional commits | Pass | Required for implementation commits |
 
@@ -118,7 +118,7 @@ Old parameter and property names are ignored rather than rejected, so an un-upda
 
 ## SC-001 Measurement
 
-SC-001 measures how quickly people find a Subsector, so automated tests cannot show that it is met. Before release, run the timed test in section 5 of [test-plan.md](./test-plan.md) and record the result in section 8. Until then, report SC-001 as not measured. If it fails, add a task to improve the picker, then repeat the test with five new people.
+SC-001 measures how quickly people find a Subsector, so automated tests cannot show that it is met. The feature was released on 2027-01-01 without this test, so SC-001 is not measured. To measure it, run the timed test in section 5 of [test-plan.md](./test-plan.md) and record the result in section 8 (T064). If it fails, add a task to improve the picker, then repeat the test with five new people.
 
 ## Complexity Tracking
 

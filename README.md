@@ -10,7 +10,7 @@ A .NET 8 Minimal API + Angular 19 SPA for the Innoventity platform — a B2B inn
 - **Deferred Backlog**: Remaining unchecked items in `specs/001-platform-core/tasks.md` are planned post-merge work.
 - **Active Scope**: Starts only when a dedicated feature branch/spec is explicitly opened.
 
-**Next Steps**: See [NEXT_ACTIONS.md](NEXT_ACTIONS.md) for Phase 1 planning
+**Next Steps**: See [specs/ROADMAP.md](specs/ROADMAP.md)
 
 ---
 
@@ -20,7 +20,7 @@ A .NET 8 Minimal API + Angular 19 SPA for the Innoventity platform — a B2B inn
 
 **Backend API** ✅ PRODUCTION-READY
 
-- 112/115 tests passing (97.4% coverage)
+- 434 tests passing (2026-12-31)
 - Automated CI/CD (GitHub Actions + Azure App Service)
 - Infrastructure automation (Terraform + Pester validation)
 - Deployed: `https://innoventity-dev-api.azurewebsites.net`
@@ -90,17 +90,17 @@ dotnet run
 dotnet test
 ```
 
-Current status: **112/115 passing** (97.4% coverage) — 3 Phase 1 tests deferred, 0 failures.
+Current status: **434 passing**, 0 failures (2026-12-31).
 
 **Frontend Tests**:
 
 ```bash
 cd src/Innoventity.Client
 npm test                          # Jest unit tests
-npm run test:e2e                  # Playwright E2E tests
+npm run e2e                       # Playwright E2E tests
 ```
 
-Current status: **26/28 unit tests passing** (41.8% coverage), **1/3 E2E passing** — Test infrastructure timing issue (non-blocking).
+Current status: **174 unit tests passing** (2026-12-31). The E2E nightly passes 3 of 3 against the live site (2027-01-01).
 
 ---
 
@@ -110,7 +110,7 @@ Current status: **26/28 unit tests passing** (41.8% coverage), **1/3 E2E passing
 **Merge Commit**: 5b200d5
 **Status**: ✅ PRODUCTION-READY — All review comments addressed, CI green
 
-**Next Phase**: See [NEXT_ACTIONS.md](NEXT_ACTIONS.md) for deferred backlog planning and activation sequencing.
+**Next Phase**: See [specs/ROADMAP.md](specs/ROADMAP.md) for phase sequencing and planned work.
 
 ### What's Included
 

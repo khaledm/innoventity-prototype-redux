@@ -1,11 +1,11 @@
 <!-- SPECKIT START -->
-No active Speckit feature. `006-productidea-composition` (ProductIdea
-Composition Pattern, Phase 1e) is complete and merged into `Main` via PR #13
-(2026-10-18) — do not treat it as active work. `005-formalresponse-hierarchy`
-is likewise complete and merged. Phase 1 (Domain Richness) is now fully done.
+No active Speckit feature. `007-industry-taxonomy` (4-level industry taxonomy,
+Phase 2a) is complete, merged into `Main` via PR #16 (2026-12-31) and live —
+do not treat it as active work. Phase 1 (Domain Richness, through
+`006-productidea-composition`) is also fully done.
 
-Next candidates (none started yet): Phase 2 engagement features
-(`007-industry-taxonomy` through `010-public-comments`) or the framework
+Next candidates (none started yet): the remaining Phase 2 engagement features
+(`008-private-messaging` through `010-public-comments`) or the framework
 migration tracked as `specs/013-framework-upgrades/` in `specs/ROADMAP.md`
 Phase 2.5 item 3. Run `/speckit-specify` to open whichever is prioritized next.
 For phase sequencing and cross-feature status, see `specs/ROADMAP.md`.
