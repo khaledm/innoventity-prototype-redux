@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-27
 
-**Status**: Draft
+**Status**: Implemented — merged to `Main` via PR #16 (2026-12-31), live since 2027-01-01
 
 **Input**: User description: "4-level industry hierarchy (Industry → Supersector → Sector → Subsector) enabling fine-grained innovation discovery and actor-affiliation matching. Replace flat Innovation.Market.TargetIndustries string with IList<Subsector> references, add Actor.AffiliatedIndustries, support discovery filtering by subsector, and seed a standard industry classification taxonomy."
 
@@ -138,7 +138,7 @@ A partner actor (Manufacturing, Sales & Marketing, or R&D) with declared Subsect
 ## Assumptions
 
 - Industry affiliation for partner actors is optional at all times — it is not required during registration and can be left empty indefinitely without blocking any other actor capability (consistent with Constitution Principle 1, User Experience First: registration stays simple).
-- No operational data migration is required. Per the project constitution (Constraint 2: No Data Migration — the legacy system is dormant with no operational data), the two existing flat seed `Industry` rows ("Electronics", "Energy") will simply be replaced by new seed data expressed in the 4-level hierarchy, not migrated row-by-row.
+- No operational data migration is required. Per the project constitution (Constraint 2: No Data Migration — the legacy system is dormant with no operational data), the 10 existing flat seed `Industry` rows are simply replaced by new seed data expressed in the 4-level hierarchy, not migrated row-by-row.
 - The matching capability in User Story 4 is a direct filter on declared affiliations (returns innovations whose target Subsectors intersect the actor's affiliated Subsectors) — it is explicitly **not** a scored or ranked recommendation engine. The constitution's v1.0 scope already excludes an "advanced recommendation engine" (deferred to v2.0), and Constitution Principle 3 (Simplicity Over Cleverness) favors the plain-filter interpretation here.
 - This is a breaking change to the existing `Innovation.TargetIndustries` association and the existing flat `Industry` entity (used today by innovation creation, update, listing/filtering, and seed data). Updating those call sites and any Angular client UI that displays or selects industries is implementation work for the planning phase, not specified here.
 - The seed taxonomy follows the user-supplied classification exactly (10 Industries / 20 Supersectors / 41 Sectors / 114 Subsectors — the structure matches the well-known Industry Classification Benchmark scheme), superseding the earlier placeholder assumption of a smaller curated subset. It can be extended with additional nodes later without a breaking change, since adding leaf Subsectors under existing parents does not alter the shape of the hierarchy.

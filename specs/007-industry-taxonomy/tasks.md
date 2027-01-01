@@ -157,7 +157,7 @@
 
 ### User Story Dependencies
 
-- US1: independent after Foundation; supplies the leaf-target model, the shared picker component, and the client's first create/edit form.
+- US1: depends on US2's nested `GET /industries` response (T034) for its picker (T029), so complete T034 before T029; otherwise independent after Foundation. Supplies the leaf-target model, the shared picker component, and the client's first create/edit form.
 - US2: depends on the taxonomy tree and seed graph, and reuses US1's picker component (T029) for its filter UI, but not on actor affiliations.
 - US3: depends on the taxonomy leaf model, Actor persistence, and US1's picker component (T029).
 - US4: depends on US2 for discovery semantics and US3 for affiliations (T039).
@@ -177,7 +177,7 @@
 - T023-T024 can run in parallel for US1 tests.
 - T031-T032 can run in parallel for US2 tests.
 - T037 and T040 are independent story-specific test tasks.
-- Different user stories may proceed in parallel after Phase 2, except T036/T039/T042 which depend on T029 (and T042 on T039).
+- Different user stories may proceed in parallel after Phase 2, except T029 which depends on T034, and T036/T039/T042 which depend on T029 (and T042 on T039).
 
 ---
 
@@ -237,4 +237,4 @@ T028: Angular create/update service methods and target-Subsector models
 
 ## Phase 11: Acceptance
 
-- [X] T064 (marked done by Mahmud Khaled on 2026-12-31; no results recorded) Run the SC-001 timed test in section 5 of specs/007-industry-taxonomy/test-plan.md with five people and record the results in section 8 per SC-001 (missing)
+- [ ] T064 Run the SC-001 timed test in section 5 of specs/007-industry-taxonomy/test-plan.md with five people and record the results in section 8 per SC-001 (missing)
