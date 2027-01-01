@@ -1,13 +1,14 @@
 <!-- SPECKIT START -->
-No active Speckit feature. `007-industry-taxonomy` (4-level industry taxonomy,
-Phase 2a) is complete, merged into `Main` via PR #16 (2026-12-31) and live —
-do not treat it as active work. Phase 1 (Domain Richness, through
-`006-productidea-composition`) is also fully done.
+Active Speckit feature: `013-framework-upgrades` (.NET 10, Angular 22, Node 24,
+Terraform azurerm 4.x). The spec is written; there is no plan yet, so the next
+step is `/speckit-plan`. Read `specs/013-framework-upgrades/spec.md` and
+`trial-findings.md` beside it first.
 
-Next candidates (none started yet): the remaining Phase 2 engagement features
-(`008-private-messaging` through `010-public-comments`) or the framework
-migration tracked as `specs/013-framework-upgrades/` in `specs/ROADMAP.md`
-Phase 2.5 item 3. Run `/speckit-specify` to open whichever is prioritized next.
+`007-industry-taxonomy` (Phase 2a) and all of Phase 1 are complete, merged and
+live — do not treat them as active work.
+
+After 013: add the missing bid submission tests, then the remaining Phase 2
+features (`008-private-messaging` through `010-public-comments`).
 For phase sequencing and cross-feature status, see `specs/ROADMAP.md`.
 <!-- SPECKIT END -->
 

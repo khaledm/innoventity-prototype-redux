@@ -723,24 +723,24 @@ resource "azurerm_linux_web_app" "main" {
 
 ---
 
-#### 3. Framework Major-Version Migrations (.NET 8→10, Angular 19→21)
+#### 3. Framework Major-Version Migrations (.NET 8→10, Angular 19→22)
 
-**Effort**: TBD (needs its own `/speckit-plan`) | **Priority**: MEDIUM-HIGH | **Spec**: ⚠️ NOT YET DOCUMENTED
+**Effort**: TBD (set by `/speckit-plan`) | **Priority**: HIGH, active feature | **Spec**: ✅ [013/spec.md](013-framework-upgrades/spec.md) ([trial findings](013-framework-upgrades/trial-findings.md))
 
 **Discovered**: Dependency audit during `/speckit-analyze` on `006-productidea-composition`, 2026-10-18.
 
 **Problem**: Both stacks are two major versions behind current:
 
 - **.NET 8 → 10**: `Microsoft.EntityFrameworkCore*`, `Microsoft.AspNetCore.Authentication.JwtBearer`, `Microsoft.AspNetCore.OpenApi` all pinned at `8.0.0` (latest: `10.0.13`); `Swashbuckle.AspNetCore` 6.5.0 → 10.3.0; `Scalar.AspNetCore` 1.2.42 → 2.18.0
-- **Angular 19 → 21**: all `@angular/*` packages at `19.2.x` (latest: `21.2.x`); `typescript` 5.7.3 → 7.0.2; `@angular/cdk`/`@angular/material` similarly behind
+- **Angular 19 → 22**: all `@angular/*` packages at `19.2.x`. The target is 22 because support for 21 ends in June 2027; `typescript` 5.7.3 → 7.0.2; `@angular/cdk`/`@angular/material` similarly behind
 - Several **High-severity transitive CVEs** only fully close with the major bump — notably `@angular/core`/`@angular/compiler` ≤19.2.25 (XSS/sanitization-bypass, 5 advisories) and the JwtBearer 8.0.0 dependency chain (`Microsoft.Data.SqlClient`, `System.Text.Json`, `Microsoft.Extensions.Caching.Memory`, `System.Formats.Asn1`)
 
 **Why not a quick patch**: Both are breaking, multi-major jumps requiring full regression validation (constitution zero-warning/zero-regression gates) — not safe to bundle into an unrelated feature's merge.
 
 **⚠️ ACTION REQUIRED**:
 
-- Create `specs/013-framework-upgrades/spec.md` *(renumbered)* once prioritized relative to Phase 2 engagement features
-- Decide sequencing. The October 2026 advice was to migrate after Phase 2, but support for Angular 19 ended in May 2026 and for .NET 8 in November 2026. Consider migrating before `008`, while no feature is in progress
+- Run `/speckit-plan` on `013-framework-upgrades`
+- Sequencing is decided: 013 comes before `008`, because support for Angular 19 ended in May 2026 and for .NET 8 in November 2026
 - Low-risk interim CVE patches (direct package pins, non-major) tracked separately — see immediate action items below
 
 ---
@@ -797,7 +797,7 @@ resource "azurerm_linux_web_app" "main" {
 |---------|-------------|-------------|----------|--------|-----------------|
 | **Entra ID Auth for SQL** | ⚠️ YES | ⚠️ YES | HIGH | 2-3 days | 🔐 CRITICAL (eliminates password risk) |
 | **Key Vault Integration** | ⚠️ YES | ⚠️ YES | MEDIUM | 1-2 days | 🔒 HIGH (secret rotation, audit) |
-| **Framework Upgrades (.NET 10 / Angular 21)** | ⚠️ YES | ⚠️ YES | MEDIUM-HIGH | TBD | 🔴 HIGH (closes several High-severity CVEs only fixable via major bump) |
+| **Framework Upgrades (.NET 10 / Angular 22)** | ✅ Done ([013](013-framework-upgrades/spec.md)) | ⚠️ YES | HIGH (active) | TBD | 🔴 HIGH (closes several High-severity CVEs only fixable via major bump) |
 | **Health Check Redesign (API + Web App)** | ⚠️ YES | ⚠️ YES | MEDIUM | ~1 day | 🟡 MEDIUM (liveness/readiness separation prevents false-positive auto-heal restarts) |
 | **Stop Returning Activation Tokens** | ⚠️ YES | ⚠️ YES | HIGH | TBD | 🔴 HIGH (accounts can be activated without owning the email address) |
 
@@ -880,7 +880,7 @@ Merged to `Main` via PR #16 and live since 2027-01-01. 63 of 64 tasks are done; 
 
 Follow-up:
 
-- Raise the older bid files that score below 80%: `SubmitSalesMarketingResponse` (67.4%), `SubmitResearchDevelopmentResponse` (70.4%), `SubmitInvestorResponse` (73.2%) and `GetBids` (74.1%). In the three `Submit` files, no test checks that one partner's bid does not block another's
+- Scheduled for the next phase, after 013 (see [Phase 2 preparation](#phase-2-preparation-after-013)): raise the older bid files that score below 80%: `SubmitSalesMarketingResponse` (67.4%), `SubmitResearchDevelopmentResponse` (70.4%), `SubmitInvestorResponse` (73.2%) and `GetBids` (74.1%). In the three `Submit` files, no test checks that one partner's bid does not block another's
 - Run the SC-001 timed test with five people (T064)
 
 Pipeline repairs made alongside it (PRs #16-#18):
@@ -891,7 +891,17 @@ Pipeline repairs made alongside it (PRs #16-#18):
 - Nightly mutation testing is split across four parallel jobs, and the 71% threshold applies to their combined score
 - Frontend pipelines run on Node 22, and Stryker.NET is pinned to 5.1.0 (5.2.0 and 5.3.0 drop every mutant in `ListInnovations.cs`)
 
-### Phase 2 preparation (next up)
+### Phase 2.5 item 3 — 013-framework-upgrades (🏃 ACTIVE)
+
+The spec is written and the upgrades have been tried in throwaway copies. Next: `/speckit-plan`.
+
+### Phase 2 preparation (after 013)
+
+Start with the bid tests, before `008`:
+
+- Cover the duplicate-bid rule in `SubmitInvestorResponse`, `SubmitResearchDevelopmentResponse` and `SubmitSalesMarketingResponse`: one partner's bid must not block another's, and a second bid from the same partner must be rejected
+- Cover their length limits and missing-year messages
+- Target: each of the three files and `GetBids` scores at least 80% in the mutation run
 
 Create missing specs/plans for:
 
@@ -901,7 +911,7 @@ Create missing specs/plans for:
 
 ### Dependency audit follow-up (2026-10-18)
 
-A `/speckit-analyze` dependency audit on `006-productidea-composition` found both stacks two major versions behind (.NET 8 vs. latest 10; Angular 19 vs. latest 21), with several High-severity transitive CVEs only fully resolved by the major bump. Tracked as Phase 2.5 item 3 above (`specs/013-framework-upgrades/` once prioritized). Low-risk, non-breaking CVE patches (direct package version pins, no major bump) are being applied ad hoc outside a dedicated feature branch — see git history around 2026-10-18 for specifics.
+A `/speckit-analyze` dependency audit on `006-productidea-composition` found both stacks two major versions behind (.NET 8 vs. latest 10; Angular 19 vs. latest 21), with several High-severity transitive CVEs only fully resolved by the major bump. Tracked as Phase 2.5 item 3 above ([013](013-framework-upgrades/spec.md), now targeting Angular 22). Low-risk, non-breaking CVE patches (direct package version pins, no major bump) are being applied ad hoc outside a dedicated feature branch — see git history around 2026-10-18 for specifics.
 
 ---
 
@@ -970,4 +980,4 @@ A `/speckit-analyze` dependency audit on `006-productidea-composition` found bot
 ---
 
 **Last Updated**: January 1, 2027
-**Next Review**: Choosing between the remaining Phase 2 features (`008-private-messaging` through `010-public-comments`) and `specs/013-framework-upgrades/`
+**Next Review**: When `013-framework-upgrades` is complete, before the bid tests and `008-private-messaging`
