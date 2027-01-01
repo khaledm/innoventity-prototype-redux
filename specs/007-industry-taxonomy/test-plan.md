@@ -491,7 +491,7 @@ Copy this table for each person.
 | First tried (search word, or browse) | | | | | | |
 | Pass? | | | | | | |
 
-**Total**: ___ of 30 passed. **Most failures on one card**: ___ of 5. **SC-001**: Not measured
+**Total**: ___ of 30 passed. **Most failures on one card**: ___ of 5. **SC-001**: Not measured (waived 2027-01-01)
 
 ### 5.7 If it fails
 
@@ -520,7 +520,7 @@ The feature is ready to release when:
 - [x] AUT-1 to AUT-6 pass.
 - [x] Every manual test passes.
 - [x] The regression tests for the two older bugs in section 6 have been written and pass.
-- [ ] SC-001 meets the pass mark in section 5.1. Not measured; the feature was released without it.
+- SC-001 (section 5.1): not measured. The project owner waived the test on 2027-01-01 (T064), after the feature was released.
 - [x] DEP-1 passes after the merge ([Deploy run](https://github.com/khaledm/innoventity-prototype-redux/actions/runs/52959602457), 2026-12-31: "All 14 migrations are applied.")
 
 ### Which tests cover each requirement
@@ -543,7 +543,7 @@ The feature is ready to release when:
 
 ## 8. Results
 
-The manual tests were marked done by Mahmud Khaled on 2026-12-31. Individual results were not recorded, so the tables below are blank. SC-001 has not been measured.
+The manual tests were marked done by Mahmud Khaled on 2026-12-31. Individual results were not recorded, so the tables below are blank. SC-001 has not been measured; its test was waived on 2027-01-01 (T064).
 
 | Tester | Date | Commit | Browser |
 | --- | --- | --- | --- |

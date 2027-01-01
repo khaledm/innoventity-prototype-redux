@@ -13891,59 +13891,59 @@ public class IndustryTests
 - [x] T001: Verify active feature directory/branch — already complete
 - [x] T002: Record canonical seed source — already complete
 - [x] T003: Inventory existing flat Industry references — already complete
-- [ ] T004: Seed-integrity and sibling-uniqueness red tests
-- [ ] T005: Hierarchy-parent unit tests
-- [ ] T006: `Innovation.TargetSubsectors` and submission-readiness red tests
-- [ ] T007: FR-009 domain-guard red tests
-- [ ] T008: `Industry` becomes the hierarchy root
-- [ ] T009: `IndustrySuperSector` entity
-- [ ] T010: `IndustrySector` entity
-- [ ] T011: `IndustrySubsector` entity (leaf)
-- [ ] T012: Replace `Innovation.TargetIndustries` with `Innovation.TargetSubsectors`
-- [ ] T013: Add `Actor.AffiliatedSubsectors`
-- [ ] T014: Configure the taxonomy hierarchy, join tables, and `DeleteBehavior.Restrict`
-- [ ] T015: Map every canonical-JSON `industries` entry
-- [ ] T016: Map every canonical-JSON `superSectors` entry
-- [ ] T017: Map every canonical-JSON `sectors` entry
-- [ ] T018: Map every canonical-JSON `subsectors` entry
-- [ ] T019: Deterministic seed methods, called from EF model configuration
-- [ ] T020: Replace legacy Electronics/Renewable-Energy demo-seed references
-- [ ] T021: Generate the EF Core migration
-- [ ] T022: Model snapshot update
-- [ ] T023: Create/update Subsector-targeting red tests, including disabled-ID rejection
-- [ ] T024: Submission zero-Subsector readiness test
-- [ ] T025: Replace create/update target IDs and validation, rejecting disabled IDs
-- [ ] T026: Submission validation and leaf-readiness checks
-- [ ] T027: Return leaf Subsector references instead of flat Industry references
-- [ ] T028: Add `createInnovation`/`updateInnovation` methods and target-Subsector types
-- [ ] T029: `IndustriesService` and the reusable `industry-subsector-picker` component
-- [ ] T030: Innovation create/edit form hosting the picker
-- [ ] T031: List-filter red tests for descendant branch, exact leaf, and empty-results
-- [ ] T032: Taxonomy-tree contract tests
-- [ ] T033: Replace `industryId` filtering with `taxonomyNodeId` descendant resolution
-- [ ] T034: Replace the flat `/industries` response with nested taxonomy data
-- [ ] T035: Update Angular discovery filter parameters
-- [ ] T036: Discovery UI — filter-mode picker, branch/leaf display, empty-results message
-- [ ] T037: Affiliation integration red tests
-- [ ] T038: Current-actor affiliation GET/PUT vertical slice
-- [ ] T039: `ActorAffiliationsService` and the profile `industry-affiliations` component
-- [ ] T040: Matching-integration red tests
-- [ ] T041: `/innovations/matching` direct intersection filtering
-- [ ] T042: Matching-innovations Angular view
-- [ ] T043: Verify every seed innovation has at least one valid leaf Subsector (SC-004)
-- [ ] T044: Verify no demo actor type or legacy industry scenario hits a dead-end picker (SC-005)
-- [ ] T045: Update existing flat Industry fixtures and assertions across remaining tests
-- [ ] T046: Run the taxonomy quickstart and document observed counts
-- [ ] T047: Backend test suite and release build
-- [ ] T048: Frontend test suite and E2E run
-- [ ] T049: Review the migration and public DTO changes for the breaking flat-Industry replacement
-- [ ] T050: Let R&D actors sign in from the client
-- [ ] T051: Make a draft publishable from the client
-- [ ] T052: Add in-app navigation to the new pages
-- [ ] T053: Make every filtered match reachable
-- [ ] T054: Stop `Disable()` succeeding when references were not loaded
-- [ ] T055: Guard deletion of a referenced taxonomy node in the domain model
-- [ ] T056: Bring the 007 handlers and entities into mutation testing at 80% or more
-- [ ] T057: Reject a Subsector whose branch is disabled
-- [ ] T058: Add Playwright tests for the taxonomy journeys
-- [ ] T059: Align the declared response types and the README with the API
+- [x] T004: Seed-integrity and sibling-uniqueness red tests
+- [x] T005: Hierarchy-parent unit tests
+- [x] T006: `Innovation.TargetSubsectors` and submission-readiness red tests
+- [x] T007: FR-009 domain-guard red tests
+- [x] T008: `Industry` becomes the hierarchy root
+- [x] T009: `IndustrySuperSector` entity
+- [x] T010: `IndustrySector` entity
+- [x] T011: `IndustrySubsector` entity (leaf)
+- [x] T012: Replace `Innovation.TargetIndustries` with `Innovation.TargetSubsectors`
+- [x] T013: Add `Actor.AffiliatedSubsectors`
+- [x] T014: Configure the taxonomy hierarchy, join tables, and `DeleteBehavior.Restrict`
+- [x] T015: Map every canonical-JSON `industries` entry
+- [x] T016: Map every canonical-JSON `superSectors` entry
+- [x] T017: Map every canonical-JSON `sectors` entry
+- [x] T018: Map every canonical-JSON `subsectors` entry
+- [x] T019: Deterministic seed methods, called from EF model configuration
+- [x] T020: Replace legacy Electronics/Renewable-Energy demo-seed references
+- [x] T021: Generate the EF Core migration
+- [x] T022: Model snapshot update
+- [x] T023: Create/update Subsector-targeting red tests, including disabled-ID rejection
+- [x] T024: Submission zero-Subsector readiness test
+- [x] T025: Replace create/update target IDs and validation, rejecting disabled IDs
+- [x] T026: Submission validation and leaf-readiness checks
+- [x] T027: Return leaf Subsector references instead of flat Industry references
+- [x] T028: Add `createInnovation`/`updateInnovation` methods and target-Subsector types
+- [x] T029: `IndustriesService` and the reusable `industry-subsector-picker` component
+- [x] T030: Innovation create/edit form hosting the picker
+- [x] T031: List-filter red tests for descendant branch, exact leaf, and empty-results
+- [x] T032: Taxonomy-tree contract tests
+- [x] T033: Replace `industryId` filtering with `taxonomyNodeId` descendant resolution
+- [x] T034: Replace the flat `/industries` response with nested taxonomy data
+- [x] T035: Update Angular discovery filter parameters
+- [x] T036: Discovery UI — filter-mode picker, branch/leaf display, empty-results message
+- [x] T037: Affiliation integration red tests
+- [x] T038: Current-actor affiliation GET/PUT vertical slice
+- [x] T039: `ActorAffiliationsService` and the profile `industry-affiliations` component
+- [x] T040: Matching-integration red tests
+- [x] T041: `/innovations/matching` direct intersection filtering
+- [x] T042: Matching-innovations Angular view
+- [x] T043: Verify every seed innovation has at least one valid leaf Subsector (SC-004)
+- [x] T044: Verify no demo actor type or legacy industry scenario hits a dead-end picker (SC-005)
+- [x] T045: Update existing flat Industry fixtures and assertions across remaining tests
+- [x] T046: Run the taxonomy quickstart and document observed counts
+- [x] T047: Backend test suite and release build
+- [x] T048: Frontend test suite and E2E run
+- [x] T049: Review the migration and public DTO changes for the breaking flat-Industry replacement
+- [x] T050: Let R&D actors sign in from the client
+- [x] T051: Make a draft publishable from the client
+- [x] T052: Add in-app navigation to the new pages
+- [x] T053: Make every filtered match reachable
+- [x] T054: Stop `Disable()` succeeding when references were not loaded
+- [x] T055: Guard deletion of a referenced taxonomy node in the domain model
+- [x] T056: Bring the 007 handlers and entities into mutation testing at 80% or more
+- [x] T057: Reject a Subsector whose branch is disabled
+- [x] T058: Add Playwright tests for the taxonomy journeys
+- [x] T059: Align the declared response types and the README with the API

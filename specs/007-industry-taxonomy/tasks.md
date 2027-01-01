@@ -237,4 +237,4 @@ T028: Angular create/update service methods and target-Subsector models
 
 ## Phase 11: Acceptance
 
-- [ ] T064 Run the SC-001 timed test in section 5 of specs/007-industry-taxonomy/test-plan.md with five people and record the results in section 8 per SC-001 (missing)
+- [X] T064 **Waived by Mahmud Khaled on 2027-01-01; not run.** Run the SC-001 timed test in section 5 of specs/007-industry-taxonomy/test-plan.md with five people and record the results in section 8 per SC-001 (missing)

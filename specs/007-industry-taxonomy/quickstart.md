@@ -75,4 +75,4 @@ Run against the API on SQL Server LocalDB (a new database built only from migrat
 | Migration up from empty, up from the previous migration, down, up again | Pass |
 
 The disable guard (API step 8) has no endpoint; it is covered by `TaxonomyNodeGuardTests` and `IndustryTests`.
-SC-001's 30-second target needs a person unfamiliar with the hierarchy and was not measured.
+SC-001's 30-second target needs a person unfamiliar with the hierarchy and was not measured. The project owner waived that test on 2027-01-01 (T064).

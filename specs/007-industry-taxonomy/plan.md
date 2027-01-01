@@ -118,7 +118,7 @@ Old parameter and property names are ignored rather than rejected, so an un-upda
 
 ## SC-001 Measurement
 
-SC-001 measures how quickly people find a Subsector, so automated tests cannot show that it is met. The feature was released on 2027-01-01 without this test, so SC-001 is not measured. To measure it, run the timed test in section 5 of [test-plan.md](./test-plan.md) and record the result in section 8 (T064). If it fails, add a task to improve the picker, then repeat the test with five new people.
+SC-001 measures how quickly people find a Subsector, so automated tests cannot show that it is met. The feature was released on 2027-01-01 without this test, so SC-001 is not measured. The project owner waived the test on 2027-01-01 (T064). To measure it later, run the timed test in section 5 of [test-plan.md](./test-plan.md) and record the result in section 8. If it fails, add a task to improve the picker, then repeat the test with five new people.
 
 ## Complexity Tracking
 

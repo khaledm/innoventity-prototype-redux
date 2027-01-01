@@ -49,7 +49,7 @@ This roadmap ensures **all recommendations from legacy domain analysis are captu
 | **Phase 1c (Partner Selection Foundation)** | ✅ **MERGED** | `004-partner-selection` → `Main` | [spec.md](004-partner-selection/spec.md) | 14/14 ✅ | `POST /innovations/{id}/select-partners` complete; 14 integration tests covering all 8 scenarios + full error contract; NFR-003 audit trail (`SelectedByActorId` + `PartnerSelectionCompletedOn`); 39 tasks done (T090–T128, T122 deferred to staging) |
 | **Phase 1d (FormalResponse Hierarchy)** | ✅ **MERGED** | `005-formalresponse-hierarchy` → `Main` | [spec.md](005-formalresponse-hierarchy/spec.md) | 49/49 tasks ✅, 195 tests, mutation 74.95% | Polymorphic FormalResponse (TPH) + typed bid endpoints + yearly projections with mandatory rationale fields (§2.1, §2.4) |
 | **Phase 1e (ProductIdea Composition)** | ✅ **MERGED** | `006-productidea-composition` → `Main` (PR #13, 2026-10-18) | [spec.md](006-productidea-composition/spec.md) | 42/42 tasks ✅, 278 backend tests, 87 client tests, mutation 77.5% | Innovation composed into IdeaSummary/Product/Market/CollaborationRequirement + completeness validation methods (§1.1, §1.2); Angular client updated to nested shape |
-| **Phase 2a (Industry Taxonomy)** | ✅ **MERGED** | `007-industry-taxonomy` → `Main` (PR #16, 2026-12-31; live 2027-01-01) | [spec.md](007-industry-taxonomy/spec.md) | 63/64 tasks (T064 open), 434 backend tests, 174 client tests, mutation 84.81% | 4-level taxonomy, subsector targeting, discovery at any level, partner affiliations and matching (§1.4.3) |
+| **Phase 2a (Industry Taxonomy)** | ✅ **MERGED** | `007-industry-taxonomy` → `Main` (PR #16, 2026-12-31; live 2027-01-01) | [spec.md](007-industry-taxonomy/spec.md) | 63/64 tasks (T064 waived), 434 backend tests, 174 client tests, mutation 84.81% | 4-level taxonomy, subsector targeting, discovery at any level, partner affiliations and matching (§1.4.3) |
 | **Phase 2 (Engagement)** | 🏃 IN PROGRESS (1 of 4 features done) | TBD | [See below](#phase-2-in-progress---engagement--communication) | TBD | Remaining: messaging, interest tracking, public comments |
 | **Phase 3 (Virtual Incubator)** | 💡 VISION | TBD | Not yet specified | TBD | BusinessPlan aggregate, collaboration workspace |
 
@@ -412,7 +412,7 @@ Changes:
 - Delivered with it: the client's first innovation form, affiliations and matching pages, main navigation, and R&D sign-in
 - Breaking API changes are listed in [plan.md](007-industry-taxonomy/plan.md#breaking-change-review-t049). No existing innovation-to-industry links were migrated
 - Mutation testing: 84.81% for the full run of the released code (994 of 1,172 mutants caught, [2027-01-01 run](https://github.com/khaledm/innoventity-prototype-redux/actions/runs/53170766635)). The endpoints and taxonomy classes that 007 added or rewrote score 88.9-100% each
-- Acceptance: the manual tests were marked done by the project owner. SC-001 (finding a Subsector in under 30 seconds) is not measured, because its timed test has not been run (T064)
+- Acceptance: the manual tests were marked done by the project owner. SC-001 (finding a Subsector in under 30 seconds) is not measured: the project owner waived its timed test on 2027-01-01 (T064)
 
 ---
 
@@ -876,12 +876,11 @@ Merged to `Main` via PR #13. All 42 tasks done; 278 backend + 87 client tests pa
 
 ### Phase 2a — 007-industry-taxonomy (✅ COMPLETE, merged 2026-12-31)
 
-Merged to `Main` via PR #16 and live since 2027-01-01. 63 of 64 tasks are done; 434 backend and 174 client tests passing.
+Merged to `Main` via PR #16 and live since 2027-01-01. 63 of 64 tasks are done and T064 (the SC-001 timed test) was waived; 434 backend and 174 client tests passing.
 
 Follow-up:
 
 - Scheduled for the next phase, after 013 (see [Phase 2 preparation](#phase-2-preparation-after-013)): raise the older bid files that score below 80%: `SubmitSalesMarketingResponse` (67.4%), `SubmitResearchDevelopmentResponse` (70.4%), `SubmitInvestorResponse` (73.2%) and `GetBids` (74.1%). In the three `Submit` files, no test checks that one partner's bid does not block another's
-- Run the SC-001 timed test with five people (T064)
 
 Pipeline repairs made alongside it (PRs #16-#18):
 
