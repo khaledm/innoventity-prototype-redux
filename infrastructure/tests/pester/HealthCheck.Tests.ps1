@@ -7,13 +7,16 @@
 #
 # Inputs (from environment variables — never hardcode):
 #   $env:APP_SERVICE_NAME — from: terraform output -raw app_service_name (core/)
+#   $env:HEALTH_HOST      — optional: host to check instead of the production slot,
+#                           e.g. the staging slot's hostname before a swap
 #
 # Run: Invoke-Pester -CI ./infrastructure/tests/pester/HealthCheck.Tests.ps1
 
 BeforeAll {
-    if (-not $env:APP_SERVICE_NAME) { throw "APP_SERVICE_NAME env var is required" }
+    if (-not $env:HEALTH_HOST -and -not $env:APP_SERVICE_NAME) { throw "APP_SERVICE_NAME or HEALTH_HOST env var is required" }
 
-    $healthUrl   = "https://$($env:APP_SERVICE_NAME).azurewebsites.net/health"
+    $healthHost  = if ($env:HEALTH_HOST) { $env:HEALTH_HOST } else { "$($env:APP_SERVICE_NAME).azurewebsites.net" }
+    $healthUrl   = "https://$healthHost/health"
     $maxAttempts = 8   # 8 × 15s = 2 minutes max; covers B1 cold-start latency after fresh deploy
     $attempt     = 0
     $script:statusCode  = 0

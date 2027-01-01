@@ -221,6 +221,8 @@ jobs:
     name: Deploy to App Service
     needs: [preflight, build-test, migrate]
     runs-on: ubuntu-latest
+    outputs:
+      health_host: ${{ steps.deploy.outputs.health_host }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -236,6 +238,7 @@ jobs:
           az account set --subscription "$ARM_SUBSCRIPTION_ID"
 
       - name: Deploy to App Service (zip deploy)
+        id: deploy
         run: |
           # On Main branch, deploy to staging slot (if it exists) so it can be
           # validated before swap. The slot is provisioned by modules/app-service's
@@ -263,8 +266,22 @@ jobs:
             --async false \
             $SLOT_ARG
 
+          # Hostname of the slot just deployed to, so that pester-health checks this
+          # build and not the one still running in production.
+          HEALTH_HOST=$(az webapp show \
+            --name "${{ needs.preflight.outputs.app_service_name }}" \
+            --resource-group "${{ needs.preflight.outputs.resource_group_name }}" \
+            $SLOT_ARG \
+            --query defaultHostName --output tsv)
+          if [[ -z "$HEALTH_HOST" ]]; then
+            echo "::error::Could not read the hostname of the deployed slot."
+            exit 1
+          fi
+          echo "health_host=$HEALTH_HOST" >> "$GITHUB_OUTPUT"
+
   # ─────────────────────────────────────────────────────────────────
-  # 5. Pester health check — validates GET /health returns 200 + Healthy
+  # 5. Pester health check — validates GET /health returns 200 + Healthy on the slot
+  #    that was just deployed (staging on Main), so a bad build is never swapped.
   #    Fails the pipeline if the app is not healthy after deployment.
   # ─────────────────────────────────────────────────────────────────
   pester-health:
@@ -278,6 +295,7 @@ jobs:
         shell: pwsh
         env:
           APP_SERVICE_NAME: ${{ needs.preflight.outputs.app_service_name }}
+          HEALTH_HOST: ${{ needs.deploy.outputs.health_host }}
         run: |
           Install-Module Pester -Force -SkipPublisherCheck -RequiredVersion 5.6.1
           $config = New-PesterConfiguration

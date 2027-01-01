@@ -82,7 +82,8 @@ resource "azurerm_mssql_server" "main" {
     # Ignore password changes — Azure SQL password is write-only (can't be read back).
     # Terraform always detects drift even when password hasn't changed.
     # Safe because: password is managed via secrets (SQL_ADMIN_PASSWORD), not state.
-    ignore_changes = [administrator_login_password]
+    # azuread_administrator is set by hand in Azure; without this, every apply removes it.
+    ignore_changes = [administrator_login_password, azuread_administrator]
   }
 }
 

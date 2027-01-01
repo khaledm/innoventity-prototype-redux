@@ -210,6 +210,14 @@ resource "azurerm_linux_web_app_slot" "staging" {
   # Staging shares the same app settings as production — validated here before swap
   app_settings = azurerm_linux_web_app.main.app_settings
 
+  # Connection strings are not part of app_settings, and a slot swap moves them with the
+  # code. Without this block the swap would leave production with no database connection.
+  connection_string {
+    name  = "DefaultConnection"
+    type  = "SQLAzure"
+    value = var.connection_string
+  }
+
   tags = {
     Environment = "${var.environment}-staging"
     ManagedBy   = "Terraform"
