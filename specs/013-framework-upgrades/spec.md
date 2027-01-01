@@ -25,6 +25,8 @@ The evidence behind this specification, including trial upgrades of both stacks,
 - Q: If a shipped package has a known high or critical vulnerability on release day and no fixed version exists, can that step still be released? → A: Yes, if the vulnerability also affects the version already live or cannot be exploited in how the package is used. The maintainer approves it in writing, with a review date within 30 days.
 - Q: How should we check that the upgraded API isn't slower than today's? → A: No test before release. Response times are watched in production for 14 days, and the API is rolled back if they rise.
 - Q: Which browsers must the upgraded website be checked in before it goes live? → A: Current Chrome, Firefox and Safari on desktop, plus Safari on iPhone and Chrome on Android. What the test tool can emulate is automated, and the rest is reviewed by hand.
+- Q: What should SC-010 measure, given that real traffic is mostly automatic keep-alive requests? → A: A fixed set of timed read requests, sent to production in the same way before and after the API upgrade.
+- Q: How should production releases start? → A: Only when the maintainer explicitly approves them. The automatic release after a 24-hour wait is removed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -116,7 +118,7 @@ The maintainer can see, in one list, every package and tool the project uses, wh
 - **New version arrives before its platform**: a build that needs the new platform is released to an environment that still has the old one. The release must stop before production.
 - **Staging and production trade places**: releasing swaps the two environments. Platform settings must be right in both before and after the swap, and after a rollback.
 - **User is signed in during a release**: their session must stay valid, or expire as it normally would, without errors or lost work.
-- **Release approval waits**: production releases wait 24 hours. A rollback must not be held up by that wait.
+- **A release is waiting for approval**: it must never go live by itself, and it must not hold up or undo a rollback.
 - **A package has no compatible version**: it is replaced, removed or kept with a recorded reason. It must not be forced into place silently.
 - **A newer tool version checks less**: a tool can report success while skipping code. The results must be compared with the previous version's before it is adopted.
 - **A vulnerability is published just before a release**: if a fixed version exists, it is used. If not, the step waits unless the maintainer approves an exception under FR-002.
@@ -147,7 +149,8 @@ The maintainer can see, in one list, every package and tool the project uses, wh
 - **FR-010**: Each step MUST be checked in the environment it was released to before users are moved onto it. The next step MUST NOT be released until the previous one has passed its checks in production; no further waiting time is required between steps.
 - **FR-011**: The upgraded website MUST work with the current API, and the current website MUST work with the upgraded API.
 - **FR-012**: Previewed hosting changes MUST be reviewed before they are applied, and MUST NOT delete or recreate a live resource or remove settings that were made by hand on purpose.
-- **FR-013**: A written rollback procedure MUST exist for each step before that step is released, including how to avoid the production waiting period.
+- **FR-013**: A written rollback procedure MUST exist for each step before that step is released, and MUST NOT depend on the release approval.
+- **FR-024**: A production release of the API or the website MUST go live only after the maintainer explicitly approves that release. No release may go live because time has passed. This MUST be in place before the first upgrade step is released.
 
 **Consistent tools**
 
@@ -184,7 +187,7 @@ The maintainer can see, in one list, every package and tool the project uses, wh
 - **SC-007**: A developer following the setup instructions from a fresh checkout has both parts built and tested within 30 minutes, and gets the same tool versions from every terminal and editor tried.
 - **SC-008**: 100% of direct packages and tools appear in the upgrade record with a decision.
 - **SC-009**: The code quality score for changed files stays at 80% or higher, and no file that was checked before the upgrade is left out afterwards. Four bid files that already score lower, named under Assumptions, are exempt from the 80% threshold but are still checked.
-- **SC-010**: In the 14 days after the API upgrade goes live, the time within which 95% of API requests complete stays under 200 ms, or no more than 10% above its level in the 14 days before. If it goes over both limits, the API is rolled back. Response times are recorded the same way before and after the upgrade, so that they can be compared.
+- **SC-010**: A fixed set of read requests is timed against production in the same way before the API upgrade goes live and on three days in the 14 days after. The time within which 95% of them complete, over the three days combined, stays under 200 ms or no more than 10% above its level before. If it goes over both limits, the API is rolled back. Real traffic is not used, because there is too little of it to compare.
 
 ## Assumptions
 
@@ -206,7 +209,7 @@ The versions themselves are the subject of this feature, so they are named here 
 - **Package choices**: packages move to the newest version compatible with the targets when that is needed for support, security or compatibility. Other major upgrades are decided one by one in the upgrade record. Any package that handles passwords or sign-in needs human review before it changes.
 - **Timing**: this work happens before feature `008`, while no other feature is in progress.
 - **Files exempt from the 80% threshold in SC-009**: `GetBids` (74.1% today), `SubmitInvestorResponse` (73.2%), `SubmitResearchDevelopmentResponse` (70.4%) and `SubmitSalesMarketingResponse` (67.4%).
-- **Existing safeguards stay**: the staging environment, the 24-hour production wait and the nightly checks remain in use.
+- **Existing safeguards stay**: the staging environment and the nightly checks remain in use. The 24-hour production wait is replaced by the maintainer's approval (FR-024).
 
 **Out of scope**
 
