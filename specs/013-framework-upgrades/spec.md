@@ -214,6 +214,7 @@ The versions themselves are the subject of this feature, so they are named here 
 - Key Vault, database sign-in changes, the health check redesign and the activation code problem, which the roadmap tracks separately
 - Upgrading other projects on the maintainer's computer
 - The missing bid tests for the four files exempted in SC-009, which are written as part of feature `008`
+- Changing the database firewall for release pipelines. A release can fail at the migration step when GitHub runs it outside Azure; it is then re-run
 
 **Dependencies**
 
