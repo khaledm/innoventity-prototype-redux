@@ -100,10 +100,13 @@ jobs:
       #    BASE_URL  — resolved from workflow_dispatch input or default production URL
       #    E2E_API_URL — resolved from workflow_dispatch input or default production API
       #    E2E_NIGHTLY_EMAIL / PASSWORD — from GitHub Secrets
+      #
+      #    --trace off: a trace records the login request, password included, and the
+      #    report uploaded below can be downloaded by anyone while this repo is public.
       # -----------------------------------------------------------------------
       - name: Run nightly E2E tests
         id: e2e
-        run: npm run e2e:nightly
+        run: npm run e2e:nightly -- --trace off
         working-directory: ${{ env.WORKING_DIR }}
         env:
           CI: 'true'
