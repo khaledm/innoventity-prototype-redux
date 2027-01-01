@@ -37,6 +37,10 @@ paths:
       responses:
         "200":
           description: Published innovations matching the optional taxonomy branch
+        "400":
+          description: page or pageSize is below 1
+        "401":
+          description: Not signed in
     post:
       summary: Create a draft innovation with target Subsectors
       requestBody:
@@ -50,7 +54,30 @@ paths:
           description: Draft innovation created with the given target Subsector IDs
         "400":
           description: Unknown or disabled Subsector ID
+        "401":
+          description: Not signed in
+        "403":
+          description: Current actor is not an Idea Generator
   /innovations/{id}:
+    get:
+      summary: Get an innovation with its target Subsectors
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The innovation; owner.email is null unless the caller is the owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InnovationTargets"
+        "401":
+          description: Not signed in
+        "404":
+          description: Innovation not found, or it is another actor's draft
     put:
       summary: Update an innovation's target Subsectors
       parameters:
@@ -70,6 +97,36 @@ paths:
           description: Innovation updated; target Subsector IDs replaced
         "400":
           description: Unknown or disabled Subsector ID
+        "401":
+          description: Not signed in
+        "403":
+          description: Current actor does not own the innovation
+        "404":
+          description: Innovation not found
+        "409":
+          description: The innovation is no longer a draft
+  /innovations/{id}/submit:
+    patch:
+      summary: Publish a draft innovation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Innovation published
+        "400":
+          description: The innovation is incomplete, for example it has no target Subsector
+        "401":
+          description: Not signed in
+        "403":
+          description: Current actor does not own the innovation
+        "404":
+          description: Innovation not found
+        "409":
+          description: The innovation is already published, or its partners are already selected
   /actors/me/industry-affiliations:
     get:
       summary: Get the current actor's Subsector affiliations
@@ -147,6 +204,21 @@ components:
           type: string
         name:
           type: string
+    InnovationTargets:
+      type: object
+      description: Only the part of the response that this feature changed
+      required: [targetSubsectors]
+      properties:
+        targetSubsectors:
+          type: array
+          items:
+            type: object
+            required: [subsectorId, name]
+            properties:
+              subsectorId:
+                type: string
+              name:
+                type: string
     InnovationTargetUpdate:
       type: object
       required: [targetSubsectorIds]

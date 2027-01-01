@@ -2,7 +2,7 @@
 
 ## Vision to Implementation Tracking
 
-**Last Updated**: October 18, 2026
+**Last Updated**: January 1, 2027
 **Constitutional Alignment**: See [constitution.md](../.specify/memory/constitution.md)
 **Gap Analysis Reference**: [innovation-bid-domain-gap-analysis.md](../.specify/analysis/innovation-bid-domain-gap-analysis.md)
 **Phase 001 Status**: ✅ **MERGED TO MAIN** (Merge commit: 5b200d5, Date: April 12, 2026)
@@ -15,7 +15,7 @@
 **Status Authority Contract**:
 1. Feature `tasks.md` is authoritative for execution state of that feature.
 2. This `ROADMAP.md` is authoritative for phase sequencing and cross-feature intent.
-3. Status snapshots (`STATUS_REPORT.md`, `NEXT_ACTIONS.md`) are advisory context, not execution source-of-truth.
+3. The earlier status snapshots (`STATUS_REPORT.md`, `NEXT_ACTIONS.md`) have been removed; do not rely on links to them.
 
 ---
 
@@ -49,7 +49,8 @@ This roadmap ensures **all recommendations from legacy domain analysis are captu
 | **Phase 1c (Partner Selection Foundation)** | ✅ **MERGED** | `004-partner-selection` → `Main` | [spec.md](004-partner-selection/spec.md) | 14/14 ✅ | `POST /innovations/{id}/select-partners` complete; 14 integration tests covering all 8 scenarios + full error contract; NFR-003 audit trail (`SelectedByActorId` + `PartnerSelectionCompletedOn`); 39 tasks done (T090–T128, T122 deferred to staging) |
 | **Phase 1d (FormalResponse Hierarchy)** | ✅ **MERGED** | `005-formalresponse-hierarchy` → `Main` | [spec.md](005-formalresponse-hierarchy/spec.md) | 49/49 tasks ✅, 195 tests, mutation 74.95% | Polymorphic FormalResponse (TPH) + typed bid endpoints + yearly projections with mandatory rationale fields (§2.1, §2.4) |
 | **Phase 1e (ProductIdea Composition)** | ✅ **MERGED** | `006-productidea-composition` → `Main` (PR #13, 2026-10-18) | [spec.md](006-productidea-composition/spec.md) | 42/42 tasks ✅, 278 backend tests, 87 client tests, mutation 77.5% | Innovation composed into IdeaSummary/Product/Market/CollaborationRequirement + completeness validation methods (§1.1, §1.2); Angular client updated to nested shape |
-| **Phase 2 (Engagement)** | 📋 PLANNED | TBD | [See below](#phase-2-engagement--communication) | TBD | Messaging, interest tracking, industry hierarchy |
+| **Phase 2a (Industry Taxonomy)** | ✅ **MERGED** | `007-industry-taxonomy` → `Main` (PR #16, 2026-12-31; live 2027-01-01) | [spec.md](007-industry-taxonomy/spec.md) | 63/64 tasks (T064 open), 434 backend tests, 174 client tests, mutation 84.81% | 4-level taxonomy, subsector targeting, discovery at any level, partner affiliations and matching (§1.4.3) |
+| **Phase 2 (Engagement)** | 🏃 IN PROGRESS (1 of 4 features done) | TBD | [See below](#phase-2-in-progress---engagement--communication) | TBD | Remaining: messaging, interest tracking, public comments |
 | **Phase 3 (Virtual Incubator)** | 💡 VISION | TBD | Not yet specified | TBD | BusinessPlan aggregate, collaboration workspace |
 
 **Legend**: ✅ Complete | 🏃 In Progress | 📋 Planned | 💡 Vision | ⏸️ Deferred
@@ -359,27 +360,26 @@ Rule 3: SelectedBidsMustBeValid
 
 ---
 
-## Phase 2 (Future) - Engagement & Communication
+## Phase 2 (In Progress) - Engagement & Communication
 
-**Estimated Duration**: 3 weeks (Apr-May 2026)
-**Status**: 💡 VISION (specifications NOT yet written)
+**Status**: 🏃 IN PROGRESS — Industry Hierarchy ✅ complete (`007`); messaging, interest tracking and comments have no specifications yet
 **Constitutional Goal**: 100/100 score (full legacy feature parity)
 
 ### Features to Specify
 
 #### 1. Industry Hierarchy (4-Level Taxonomy)
 
-**Effort**: 3-4 days | **Priority**: MEDIUM | **Spec**: ⚠️ NOT YET DOCUMENTED
+**Effort**: 3-4 days | **Priority**: MEDIUM | **Spec**: [007-industry-taxonomy/spec.md](007-industry-taxonomy/spec.md) — authoritative; supersedes the sketch below
 
 **Gap Analysis Reference**: [§1.4.3 Missing Concept: Industry Hierarchy](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-3-industry-hierarchy-subsector-targeting)
 
-**Problem Solved**: Current flat `Industry` string prevents:
+**Problem Solved**: The earlier flat `Industry` list prevented:
 
 - Fine-grained discovery (innovation targets "Medical Imaging" but Industry="Healthcare" too broad)
 - Multiple industry targeting (innovation relevant to 3 subsectors)
 - Industry-affiliated actor profiles (Manufacturing company specializes in "Automotive Electronics" subsector)
 
-**What To Implement**:
+**Original sketch**:
 
 ```
 Industry (Top Level - e.g., "Healthcare")
@@ -400,17 +400,19 @@ Changes:
 - Seed data required (industry taxonomy from standard classification system)
 - Migrate existing IndustryId (map flat strings to appropriate Subsector)
 
-**User Stories to Write**:
+**User Stories Delivered**:
 
-- US Discovery-1: Filter innovations by subsector (e.g., "Show all in Automotive Electronics")
-- US Profile-1: Manufacturing actor declares 3 subsector specializations
-- US Match-1: System recommends innovations matching actor's affiliated subsectors
+- US Discovery-1: Filter innovations by any level, from Industry down to one Subsector
+- US Profile-1: Manufacturing, Sales & Marketing and R&D actors declare Subsector affiliations
+- US Match-1: Partners see published innovations that target their affiliated Subsectors (a plain filter; scored recommendations stay out of scope until v2.0)
 
-**⚠️ ACTION REQUIRED**:
+**Current Status**: ✅ **COMPLETE** (branch `007-industry-taxonomy`, merged to `Main` via PR #16 on 2026-12-31, live since 2027-01-01)
 
-- Create `specs/007-industry-taxonomy/spec.md` *(renumbered — 005/006 taken by merged/active features)*
-- Research standard classification (NAICS, ISIC, or custom?)
-- Design seed data generation strategy
+- Seeded from the supplied classification: 10 Industries, 20 Supersectors, 41 Sectors and 114 Subsectors
+- Delivered with it: the client's first innovation form, affiliations and matching pages, main navigation, and R&D sign-in
+- Breaking API changes are listed in [plan.md](007-industry-taxonomy/plan.md#breaking-change-review-t049). No existing innovation-to-industry links were migrated
+- Mutation testing: 84.81% for the full run of the released code (994 of 1,172 mutants caught, [2027-01-01 run](https://github.com/khaledm/innoventity-prototype-redux/actions/runs/53170766635)). The endpoints and taxonomy classes that 007 added or rewrote score 88.9-100% each
+- Acceptance: the manual tests were marked done by the project owner. SC-001 (finding a Subsector in under 30 seconds) is not measured, because its timed test has not been run (T064)
 
 ---
 
@@ -563,12 +565,12 @@ Endpoints:
 
 | Feature | Spec Needed | Plan Needed | Gap Analysis Link | Priority | Effort |
 | --------- | ------------- | ------------- | ------------------- | ---------- | -------- |
-| **Industry Hierarchy** | ⚠️ YES | ⚠️ YES | [§1.4.3](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-3-industry-hierarchy-subsector-targeting) | MEDIUM | 3-4 days |
+| **Industry Hierarchy** | ✅ Done ([007](007-industry-taxonomy/spec.md)) | ✅ Done ([007](007-industry-taxonomy/plan.md)) | [§1.4.3](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-3-industry-hierarchy-subsector-targeting) | MEDIUM | 3-4 days |
 | **IdeaCommunication** | ⚠️ YES | ⚠️ YES | [§3.1](../.specify/analysis/innovation-bid-domain-gap-analysis.md#31-ideacommunication---actor-messaging-system) | MEDIUM | 3 days |
 | **RegisteredInterest** | ⚠️ YES | ⚠️ YES | [§3.2](../.specify/analysis/innovation-bid-domain-gap-analysis.md#32-registeredinterest---engagement-tracking) | MEDIUM | 2 days |
 | **Comment System** | ⚠️ YES | ⚠️ YES | [§3.3](../.specify/analysis/innovation-bid-domain-gap-analysis.md#33-comment-system---public-discussion) | LOW | 2 days |
 
-**Total Effort Estimate**: 10-13 days
+**Remaining Effort Estimate**: 7 days (the three features without specifications)
 
 ---
 
@@ -659,6 +661,7 @@ resource "azurerm_user_assigned_identity" "app_service" {
 **⚠️ ACTION REQUIRED**:
 
 - Create `specs/011-entra-id-auth/spec.md` *(renumbered)*
+- Bring the existing Entra administrator into Terraform: it was set by hand in Azure on 2026-12-27, and `modules/sql-database` currently ignores that setting so that applies do not remove it (PR #17)
 - Document phased migration approach (avoid breaking existing deployments)
 - Test Managed Identity connection string in local development (Azure CLI auth)
 - Update CI/CD workflows (drift.yml, infra.yml) to remove `SQL_ADMIN_PASSWORD` secret
@@ -737,7 +740,7 @@ resource "azurerm_linux_web_app" "main" {
 **⚠️ ACTION REQUIRED**:
 
 - Create `specs/013-framework-upgrades/spec.md` *(renumbered)* once prioritized relative to Phase 2 engagement features
-- Decide sequencing: before or after Phase 2 (engagement features) — recommend after, since Phase 2 work on the current stack is lower-risk than migrating mid-feature
+- Decide sequencing. The October 2026 advice was to migrate after Phase 2, but support for Angular 19 ended in May 2026 and for .NET 8 in November 2026. Consider migrating before `008`, while no feature is in progress
 - Low-risk interim CVE patches (direct package pins, non-major) tracked separately — see immediate action items below
 
 ---
@@ -773,6 +776,21 @@ resource "azurerm_linux_web_app" "main" {
 
 ---
 
+#### 5. Stop Returning Activation Tokens
+
+**Effort**: TBD | **Priority**: HIGH (Security; required before real users sign up) | **Spec**: ⚠️ NOT YET DOCUMENTED
+
+**Discovered**: While recreating the nightly test account, 2027-01-01.
+
+**Problem**: `POST /auth/register` returns the activation token in its response, including on the live API. Anyone can activate an account for an email address they do not own. The code has a TODO to send the token by email instead, but no email service exists yet.
+
+**⚠️ ACTION REQUIRED**:
+
+- Create a specification once prioritized; it depends on choosing an email service
+- Plan another way to activate the E2E nightly test account, which relies on the returned token
+
+---
+
 ### Phase 2.5 Specifications Summary
 
 | Feature | Spec Needed | Plan Needed | Priority | Effort | Security Impact |
@@ -781,8 +799,9 @@ resource "azurerm_linux_web_app" "main" {
 | **Key Vault Integration** | ⚠️ YES | ⚠️ YES | MEDIUM | 1-2 days | 🔒 HIGH (secret rotation, audit) |
 | **Framework Upgrades (.NET 10 / Angular 21)** | ⚠️ YES | ⚠️ YES | MEDIUM-HIGH | TBD | 🔴 HIGH (closes several High-severity CVEs only fixable via major bump) |
 | **Health Check Redesign (API + Web App)** | ⚠️ YES | ⚠️ YES | MEDIUM | ~1 day | 🟡 MEDIUM (liveness/readiness separation prevents false-positive auto-heal restarts) |
+| **Stop Returning Activation Tokens** | ⚠️ YES | ⚠️ YES | HIGH | TBD | 🔴 HIGH (accounts can be activated without owning the email address) |
 
-**Total Effort Estimate**: 3-5 days (Entra ID + Key Vault) + ~1 day (health checks) + TBD (framework upgrades, pending their own plan)
+**Total Effort Estimate**: 3-5 days (Entra ID + Key Vault) + ~1 day (health checks) + TBD (framework upgrades and activation emails, pending their own plans)
 
 **Constitutional Alignment**: Principle 2 ("Security baked in, not bolted on") — this phase ensures production-grade security posture before scaling beyond pilot users.
 
@@ -835,7 +854,7 @@ All Phase 1-2 items mapped back to gap analysis sections:
 | [§1.2 Rich Domain Behavior](../.specify/analysis/innovation-bid-domain-gap-analysis.md#12-legacy-productidea---rich-domain-behavior) | Domain Validation Methods | [006/spec.md](006-productidea-composition/spec.md) | Phase 1e | ✅ COMPLETE (merged 2026-10-18) |
 | [§1.4.1 CollaborationRequirement](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-1-collaborationrequirement) | Declare Partner Needs | [006/spec.md](006-productidea-composition/spec.md) | Phase 1e | ✅ COMPLETE (006 — section created; legacy extra fields deferred) |
 | [§1.4.2 Submission Workflow](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-2-submission-workflow-state-machine) | IsReadyForSubmission() | [006/spec.md](006-productidea-composition/spec.md) | Phase 1e | 🏃 PARTIAL (006 delivers IsReadyForSubmission, merged; Submit() state machine deferred to a later feature) |
-| [§1.4.3 Industry Hierarchy](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-3-industry-hierarchy-subsector-targeting) | 4-Level Taxonomy | ⚠️ NEEDS SPEC | Phase 2 | ❌ NOT SPEC'D |
+| [§1.4.3 Industry Hierarchy](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-3-industry-hierarchy-subsector-targeting) | 4-Level Taxonomy | [007/spec.md](007-industry-taxonomy/spec.md) | Phase 2a | ✅ COMPLETE (merged 2026-12-31) |
 | [§1.4.4 Partner Selection State](../.specify/analysis/innovation-bid-domain-gap-analysis.md#missing-concept-4-partner-selection-state-machine) | Selection Workflow | [004/spec.md](004-partner-selection/spec.md) | Phase 1c | ✅ COMPLETE |
 | [§2.1 FormalResponse Hierarchy](../.specify/analysis/innovation-bid-domain-gap-analysis.md#21-legacy-formalresponse---polymorphic-hierarchy) | Polymorphic Bids | [005/spec.md](005-formalresponse-hierarchy/spec.md) | Phase 1d | ✅ COMPLETE (merged 2026-07-18) |
 | [§2.2 Business Valuation](../.specify/analysis/innovation-bid-domain-gap-analysis.md#22-legacy-business-valuation-integration) | IProjectValuationService | [002/spec.md §US8](002-domain-enhancements/spec.md#user-story-8---project-valuation-domain-service-priority-p3---phase-2) | Phase 3 | ✅ SPEC READY |
@@ -845,7 +864,7 @@ All Phase 1-2 items mapped back to gap analysis sections:
 | [§3.2 RegisteredInterest](../.specify/analysis/innovation-bid-domain-gap-analysis.md#32-registeredinterest---engagement-tracking) | Bookmarking System | ⚠️ NEEDS SPEC | Phase 2 | ❌ NOT SPEC'D |
 | [§3.3 Comment System](../.specify/analysis/innovation-bid-domain-gap-analysis.md#33-comment-system---public-discussion) | Public Discussion | ⚠️ NEEDS SPEC | Phase 2 | ❌ NOT SPEC'D |
 
-**Completion Status**: 9/13 items have specifications (69%) — 8 implemented and merged (004, 005, 006), 1 spec-ready for Phase 3, 4 not yet spec'd
+**Completion Status**: 10/13 items have specifications (77%) — 9 implemented and merged (004, 005, 006, 007), 1 spec-ready for Phase 3, 3 not yet spec'd
 
 ---
 
@@ -855,11 +874,27 @@ All Phase 1-2 items mapped back to gap analysis sections:
 
 Merged to `Main` via PR #13. All 42 tasks done; 278 backend + 87 client tests passing; mutation score 77.5%. The `006-productidea-composition` branch has been deleted (fully merged, squash-merge commit `d2609d8`).
 
+### Phase 2a — 007-industry-taxonomy (✅ COMPLETE, merged 2026-12-31)
+
+Merged to `Main` via PR #16 and live since 2027-01-01. 63 of 64 tasks are done; 434 backend and 174 client tests passing.
+
+Follow-up:
+
+- Raise the older bid files that score below 80%: `SubmitSalesMarketingResponse` (67.4%), `SubmitResearchDevelopmentResponse` (70.4%), `SubmitInvestorResponse` (73.2%) and `GetBids` (74.1%). In the three `Submit` files, no test checks that one partner's bid does not block another's
+- Run the SC-001 timed test with five people (T064)
+
+Pipeline repairs made alongside it (PRs #16-#18):
+
+- The E2E nightly passes again (3 of 3 on 2027-01-01). Its traces are off, because they contained the test account's password
+- The staging slot has its database connection, and Deploy checks the health of the slot it deployed to before the swap
+- Nightly Quality Gates and Drift Detection are enabled again; Drift Detection found no drift on 2027-01-01
+- Nightly mutation testing is split across four parallel jobs, and the 71% threshold applies to their combined score
+- Frontend pipelines run on Node 22, and Stryker.NET is pinned to 5.1.0 (5.2.0 and 5.3.0 drop every mutant in `ListInnovations.cs`)
+
 ### Phase 2 preparation (next up)
 
-Create missing specs/plans for (renumbered — 005/006 are taken by merged features):
+Create missing specs/plans for:
 
-- `specs/007-industry-taxonomy/`
 - `specs/008-private-messaging/`
 - `specs/009-interest-tracking/`
 - `specs/010-public-comments/`
@@ -911,10 +946,10 @@ A `/speckit-analyze` dependency audit on `006-productidea-composition` found bot
 
 **Phase 2 Success**:
 
-- ✅ Industry hierarchy supports fine-grained discovery
-- ✅ Private messaging enables pre-bid engagement
-- ✅ Interest tracking provides analytics
-- ✅ Constitutional score: 100/100
+- ✅ Industry hierarchy supports fine-grained discovery (007 merged 2026-12-31)
+- 📋 Private messaging enables pre-bid engagement
+- 📋 Interest tracking provides analytics
+- 📋 Constitutional score: 100/100
 
 **Phase 3 Success**:
 
@@ -934,5 +969,5 @@ A `/speckit-analyze` dependency audit on `006-productidea-composition` found bot
 
 ---
 
-**Last Updated**: October 18, 2026
-**Next Review**: Phase 2 spec creation (`007-industry-taxonomy` through `010-public-comments`), or `specs/013-framework-upgrades/` if the dependency migration is prioritized first
+**Last Updated**: January 1, 2027
+**Next Review**: Choosing between the remaining Phase 2 features (`008-private-messaging` through `010-public-comments`) and `specs/013-framework-upgrades/`

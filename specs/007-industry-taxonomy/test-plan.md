@@ -491,7 +491,7 @@ Copy this table for each person.
 | First tried (search word, or browse) | | | | | | |
 | Pass? | | | | | | |
 
-**Total**: 30 of 30 passed. **Most failures on one card**: 0 of 5. **SC-001**: Pass
+**Total**: ___ of 30 passed. **Most failures on one card**: ___ of 5. **SC-001**: Not measured
 
 ### 5.7 If it fails
 
@@ -520,8 +520,8 @@ The feature is ready to release when:
 - [x] AUT-1 to AUT-6 pass.
 - [x] Every manual test passes.
 - [x] The regression tests for the two older bugs in section 6 have been written and pass.
-- [x] SC-001 meets the pass mark in section 5.1.
-- [ ] DEP-1 passes after the merge.
+- [ ] SC-001 meets the pass mark in section 5.1. Not measured; the feature was released without it.
+- [x] DEP-1 passes after the merge ([Deploy run](https://github.com/khaledm/innoventity-prototype-redux/actions/runs/52959602457), 2026-12-31: "All 14 migrations are applied.")
 
 ### Which tests cover each requirement
 
@@ -543,7 +543,7 @@ The feature is ready to release when:
 
 ## 8. Results
 
-Marked done by Mahmud Khaled on 2026-12-31, for the manual tests and the SC-001 timed test. No results were recorded, so the tables below are blank.
+The manual tests were marked done by Mahmud Khaled on 2026-12-31. Individual results were not recorded, so the tables below are blank. SC-001 has not been measured.
 
 | Tester | Date | Commit | Browser |
 | --- | --- | --- | --- |
